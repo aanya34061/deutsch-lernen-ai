@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, Mock
 from bson import ObjectId
 
 from app.config import settings
@@ -15,6 +15,72 @@ from app.services.ollama_service import (
 from app.services.ai_exercise_service import AiExerciseService
 from app.services.tutor_service import TutorService
 from app.security import _current_user_id
+
+
+@pytest.mark.asyncio
+async def test_openai_compatible_chat_request_contract(monkeypatch):
+    """Verify the hosted-provider request contract without contacting a vendor."""
+    monkeypatch.setattr(settings, "AI_PROVIDER", "openai-compatible")
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://example.invalid/account/ai/v1/")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+
+    response = Mock()
+    response.raise_for_status = Mock()
+    response.json.return_value = {"choices": [{"message": {"content": "Guten Tag."}}]}
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        result = await OllamaService.generate_chat(
+            [{"role": "user", "content": "Say hello in German."}],
+            system_prompt="You are a German tutor.",
+        )
+
+    assert result == "Guten Tag."
+    client.post.assert_awaited_once_with(
+        "https://example.invalid/account/ai/v1/chat/completions",
+        headers={"Authorization": "Bearer test-only-token"},
+        json={
+            "model": "@cf/zai-org/glm-4.7-flash",
+            "messages": [
+                {"role": "system", "content": "You are a German tutor."},
+                {"role": "user", "content": "Say hello in German."},
+            ],
+            "temperature": 0.3,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_openai_compatible_embedding_request_contract(monkeypatch):
+    """Verify hosted multilingual embedding path and response parsing."""
+    monkeypatch.setattr(settings, "AI_PROVIDER", "openai-compatible")
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://example.invalid/account/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_EMBED_MODEL", "@cf/baai/bge-m3")
+
+    response = Mock()
+    response.raise_for_status = Mock()
+    response.json.return_value = {
+        "data": [{"embedding": [0.1, 0.2]}, {"embedding": [0.3, 0.4]}]
+    }
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        result = await OllamaService.generate_embeddings(["der Apfel", "die Schule"])
+
+    assert result == [[0.1, 0.2], [0.3, 0.4]]
+    client.post.assert_awaited_once_with(
+        "https://example.invalid/account/ai/v1/embeddings",
+        headers={"Authorization": "Bearer test-only-token"},
+        json={"model": "@cf/baai/bge-m3", "input": ["der Apfel", "die Schule"]},
+    )
 
 
 def test_location_question_is_answered_from_exact_retrieved_sentence():
