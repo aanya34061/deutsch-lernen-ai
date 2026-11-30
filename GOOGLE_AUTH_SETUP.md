@@ -7,7 +7,7 @@ This guide explains how to configure Google OAuth 2.0 / OpenID Connect for Deuts
 DeutschLernen AI uses **OAuth 2.0 Authorization Code Flow with PKCE (`S256`)**, OpenID Connect `nonce`, and a one-time `state` bound to an `HttpOnly` cookie (`deutsch_oauth_state`):
 
 1. The React frontend calls `POST /api/v1/auth/google/start`.
-2. The FastAPI backend resolves the callback URI as `<validated-origin>/auth/google/callback` (unless overridden by `GOOGLE_REDIRECT_URI`), stores the hashed `state`, `nonce`, and `code_verifier` in MongoDB (`oauth_states`), sets the `deutsch_oauth_state` cookie, and returns Google's authorization URL.
+2. The FastAPI backend resolves the callback URI as `<validated-origin>/auth/google/callback`. `GOOGLE_REDIRECT_URI` is honored only when it matches that active origin. The backend stores the hashed `state`, `nonce`, and `code_verifier` in MongoDB (`oauth_states`), sets the `deutsch_oauth_state` cookie, and returns Google's authorization URL.
 3. Google redirects the user's browser back to the frontend SPA route **`/auth/google/callback`**.
 4. The React app sends `{ code, state, error }` to `POST /api/v1/auth/google/callback` over the same-origin `/api/v1/...` path (proxied by Vite locally or routed by `vercel.json` in Vercel).
 5. The backend exchanges the code using `GOOGLE_CLIENT_SECRET`, verifies the Google ID token signature, `iss`, `aud`, `exp`, `nonce`, and `email_verified`, creates/links the user in MongoDB (`accounts`), and sets `deutsch_session` (`HttpOnly`) and `deutsch_csrf` cookies.
@@ -115,10 +115,8 @@ In the Vercel Dashboard → **Project Settings → Environment Variables**, conf
 ### Backend (Serverless Function Environment)
 - `GOOGLE_CLIENT_ID`: your Google OAuth Client ID (Preview and Production)
 - `GOOGLE_CLIENT_SECRET`: your Google OAuth Client Secret (Preview and Production; mark as sensitive/encrypted)
-- `GOOGLE_REDIRECT_URI`:
-  - **Production:** `https://deutsch-lernen-ai.vercel.app/auth/google/callback` (or leave unset so same-origin resolution uses `https://deutsch-lernen-ai.vercel.app/auth/google/callback`)
-  - **Preview:** leave unset (recommended so each preview resolves `https://<preview-host>/auth/google/callback`) or set to your fixed preview alias
-- `GOOGLE_ALLOWED_REDIRECT_URIS`: optional comma-separated extra allowed callback URLs (e.g., specific Preview URLs or custom domains)
+- `GOOGLE_REDIRECT_URI`: leave unset for Vercel deployments that use aliases, previews, or custom domains. If set, it must match the exact hostname used to open the app.
+- `GOOGLE_ALLOWED_REDIRECT_URIS`: optional callback URI allowlist. The callback must still use the same origin as the sign-in page so the browser sends the OAuth state cookie.
 - Ensure existing backend variables remain set: `APP_ENV=production`, `MONGODB_URI`, `MONGODB_DB_NAME`, `SESSION_COOKIE_NAME=deutsch_session`, `SESSION_TTL_DAYS=14`, and `CORS_ORIGINS=` (blank for same-origin Vercel deployment, or explicit `https://` origin if separate).
 
 ### Frontend (Vite Build Environment)
@@ -151,5 +149,5 @@ In the Vercel Dashboard → **Project Settings → Environment Variables**, conf
 1. Deploy the branch to a **Preview** deployment on Vercel.
 2. Copy the exact Preview URL (e.g., `https://deutsch-lernen-ai-git-feature-owner.vercel.app`).
 3. Add that exact origin (`https://deutsch-lernen-ai-git-feature-owner.vercel.app`) to **Authorized JavaScript origins** and `https://deutsch-lernen-ai-git-feature-owner.vercel.app/auth/google/callback` to **Authorized redirect URIs** in Google Cloud Console.
-4. If using `GOOGLE_ALLOWED_REDIRECT_URIS` in Preview env vars, include that exact callback URL (or leave `GOOGLE_REDIRECT_URI` blank so same-origin resolution handles it).
+4. Google Cloud must authorize the exact callback URL for the hostname used to open this preview. Leave `GOOGLE_REDIRECT_URI` blank so the backend resolves that same hostname automatically.
 5. Open the Preview URL on desktop and mobile, sign in with a Google test user, verify `deutsch_session` is set with `Secure`, `HttpOnly`, `SameSite=Strict`, verify protected routes load, and verify logout clears the session.

@@ -86,14 +86,26 @@ def resolve_redirect_uri(request: Request, requested_redirect_uri: Optional[str]
         allowed_origins.add(request_origin)
 
     origin_header = normalize_origin(request.headers.get("origin") or "")
+    base_origin = origin_header if origin_header in allowed_origins else request_origin
+    same_origin_uri = f"{base_origin}{OAUTH_CALLBACK_PATH}"
+
     if requested_redirect_uri:
-        return _validate_redirect_uri(requested_redirect_uri.strip(), allowed_origins)
+        requested_uri = requested_redirect_uri.strip()
+        if requested_uri != same_origin_uri:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OAuth callback must use the same origin as the sign-in page.",
+            )
+        return _validate_redirect_uri(requested_uri, allowed_origins)
 
     if settings.GOOGLE_REDIRECT_URI and settings.GOOGLE_REDIRECT_URI.strip():
-        return _validate_redirect_uri(settings.GOOGLE_REDIRECT_URI.strip(), allowed_origins)
+        configured_uri = settings.GOOGLE_REDIRECT_URI.strip()
+        if configured_uri == same_origin_uri:
+            return _validate_redirect_uri(configured_uri, allowed_origins)
 
-    base_origin = origin_header if origin_header in allowed_origins else request_origin
-    return _validate_redirect_uri(f"{base_origin}{OAUTH_CALLBACK_PATH}", allowed_origins)
+    # OAuth state is bound to a host-only cookie. Returning to another Vercel
+    # alias means the browser will not send that cookie to the callback host.
+    return _validate_redirect_uri(same_origin_uri, allowed_origins)
 
 
 async def create_google_authorization_request(
