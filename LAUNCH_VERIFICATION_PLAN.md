@@ -33,39 +33,49 @@ MONGODB_DB_NAME=german_learning_test_runner \
 
 ### Free-first provider candidate
 
-Cloudflare Workers AI currently exposes OpenAI-compatible chat completion and embedding endpoints. Candidate IDs to validate in a disposable Cloudflare account are:
+Cloudflare Workers AI currently exposes OpenAI-compatible chat completion and embedding endpoints. The selected models are:
 
 - Chat: `@cf/zai-org/glm-4.7-flash` (multilingual text generation).
-- Embeddings: `@cf/baai/bge-m3` (multilingual embeddings).
+- Embeddings: `@cf/google/embeddinggemma-2` (multilingual, 768-dimensional embeddings).
+- Speech recognition: `@cf/openai/whisper-large-v3-turbo` (model-specific audio schema via `/ai/run/{model}`).
 
-Cloudflare documents the chat model as multilingual and the embedding model as multilingual. The provider adapter appends `/chat/completions` and `/embeddings`, so `AI_API_BASE_URL` must end in `/ai/v1`, without either endpoint suffix.
+Cloudflare documents GLM-4.7-Flash as multilingual and confirms it remains available on Workers Free. EmbeddingGemma 2 supports more than 100 languages and returns 768-dimensional vectors. Chat and embedding calls use the OpenAI-compatible `/v1/chat/completions` and `/v1/embeddings` endpoints; Whisper uses its model-specific REST API. `AI_API_BASE_URL` must end in `/ai/v1`, without an endpoint suffix.
 
-Current Workers AI pricing documentation states that Workers Free includes 10,000 Neurons per day. On the Free plan, calls beyond that allocation fail until the daily reset; switching to Workers Paid costs $5/month and can bill usage above the included allocation. Some models require a paid plan. The two candidates above are not named in Cloudflare's current paid-only model list, but their availability and terms must be rechecked when configuring the account. Do not enable Workers Paid or prepaid AI Gateway credits for this launch without explicit approval.
+Current Workers AI pricing documentation states that Workers Free includes 10,000 Neurons per day and calls fail when the allocation is exhausted. Workers Paid starts at $5/month and bills usage above the daily allocation. Cloudflare currently lists GLM-4.7-Flash as available on Workers Free; the other selected models are not on the paid-only model list. The application enforces additional request caps and requires an owner-set Free-plan confirmation flag before any Cloudflare request. This flag is an owner assertion, not a provider billing-plan API check; only the Cloudflare account owner can verify the account is on Workers Free. Never enable Workers Paid or prepaid AI Gateway credits for this launch.
 
 ### Configuration template (do not commit secrets)
 
 Set these only in the backend's secret environment settings after provider approval:
 
 ```env
-AI_PROVIDER=openai-compatible
+AI_PROVIDER=cloudflare-workers-ai
+CLOUDFLARE_ACCOUNT_ID=<CLOUDFLARE_ACCOUNT_ID>
+CLOUDFLARE_WORKERS_FREE_CONFIRMED=true
 AI_API_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<CLOUDFLARE_ACCOUNT_ID>/ai/v1
 AI_API_KEY=<CLOUDFLARE_API_TOKEN>
 AI_MODEL=@cf/zai-org/glm-4.7-flash
-AI_EMBED_MODEL=@cf/baai/bge-m3
+AI_EMBED_MODEL=@cf/google/embeddinggemma-2
+AI_WHISPER_MODEL=@cf/openai/whisper-large-v3-turbo
+AI_REQUEST_TIMEOUT_SECONDS=45
+AI_MAX_INPUT_CHARS=20000
+AI_MAX_OUTPUT_TOKENS=512
+AI_MAX_AUDIO_BYTES=2000000
+AI_MAX_GLOBAL_DAILY_REQUESTS=120
+AI_MAX_USER_DAILY_REQUESTS=20
 ```
 
 The API token must be authorized for Workers AI inference. Keep it server-side; never use a `VITE_` variable or expose it to the browser. Do not place credentials in Git, logs, issue text, or screenshots.
 
 ### AI verification sequence
 
-1. Run the local hosted chat and embedding contract tests (mocked HTTP; no vendor calls).
-2. In a disposable non-production account, verify provider authentication and one German chat response; confirm status, timeout, invalid-token, malformed-response, and rate-limit handling.
-3. Verify retrieval indexing and queries for German and English note text with the multilingual embedding model, including the local-vector fallback when embeddings are unavailable.
+1. Run provider contract tests (mocked HTTP; no vendor calls).
+2. After account-owner approval and confirmation of Workers Free, verify provider authentication and one German chat response; confirm status, timeout, invalid-token, malformed-response, and quota handling.
+3. Verify retrieval indexing and queries for German and English note text with the multilingual embedding model, including dimension-safe indexing and preservation of historical vectors.
 4. Verify authenticated tutor chat, generated exercises and persisted attempts, writing evaluation and score semantics, and speaking follow-up/persisted session turns.
 5. Verify exhaustion of the Free daily quota degrades gracefully and does not trigger a paid-plan change or fallback to a paid model.
 6. Inspect backend logs and health output to confirm no token or learner prompt is exposed.
 
-Steps 2–6 require a provider account/token and explicit approval before any hosted inference. Mocked contract tests do not establish live availability, account eligibility, data-processing acceptance, or model quality.
+Steps 2–6 require a provider account/token and explicit approval before hosted inference. Mocked contract tests do not establish live availability, account eligibility, Free-plan status, data-processing acceptance, or model quality.
 
 ## Personal Library and private storage test plan
 
@@ -149,14 +159,14 @@ Perform desktop and narrow mobile viewport checks, keyboard-only navigation, scr
 
 ## Security, dependencies, monitoring, and release
 
-- [x] Backend user-isolation regression cases are in the test suite; the full suite passed three times in total after hosted transport tests were added. Live production account isolation remains a separate sign-off.
+- [x] Backend user-isolation regression cases are in the test suite; current full suite passed 118 tests against the isolated MongoDB instance. Final writing/auth regression checks passed 3/3 after the last code adjustment. Live Cloudflare provider and production account-isolation checks remain outstanding.
 - [x] Python runtime lock audit previously reported no known vulnerabilities; repeat against current advisory data before release.
 - [ ] Retry `npm audit` when the npm advisory endpoint is available; current audit attempt could not reach the endpoint.
 - [ ] Configure Sentry DSN and alert rules (or select another monitoring destination); verify a sanitized test event and alert without exposing request/user data.
-- [ ] Verify production env values and secrets in the deployment dashboard, including remote MongoDB, explicit CORS, private persistent storage, secure session settings, and AI disabled until approved.
+- [ ] Verify production env values and secrets in the deployment dashboard, including remote MongoDB, explicit CORS, private persistent storage, secure session settings, and Cloudflare AI remaining disabled until Workers Free is owner-confirmed and credentials are configured.
 - [ ] Check deployment build and live health, login-required API behavior, upload limits, storage configuration, and rollback procedure in staging.
 - [ ] Complete signed-in browser/accessibility/microphone/audio checks and qualified German instructor review.
-- [ ] Obtain explicit approval for provider account/token, any paid plan/model, monitoring account, and any deployment used for persistence testing.
+- [ ] Have the account owner verify Workers Free and add the scoped Cloudflare token through a backend secret manager. No paid plan, paid model, account creation, or billing enablement is approved.
 - [ ] Review final merge diff and merge only after automated and manual launch gates are signed off.
 
 No merge or deployment is authorized by completion of this plan.

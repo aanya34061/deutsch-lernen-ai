@@ -135,7 +135,7 @@ The engine presents exercises without revealing the correct answer beforehand an
 
 ### 3. Local AI Setup (Ollama - Free & 100% Local)
 
-For local development, set `AI_PROVIDER=ollama` and run Ollama. AI is disabled by default in production unless a hosted provider is explicitly configured; all non-AI learning features remain available.
+For local development, set `AI_PROVIDER=ollama` and run Ollama. AI is disabled by default in production; the production configuration accepts only the selected Cloudflare Workers AI provider or disabled mode. Non-AI learning features remain available when AI is disabled or unavailable.
 
 #### A. Install Ollama
 - **macOS**: Download from [ollama.com](https://ollama.com) or run `brew install ollama`.
@@ -253,7 +253,7 @@ Python runtime dependencies are declared in `backend/requirements.in` and pinned
 
 The backend applies shared MongoDB fixed-window limits to authentication, uploads/link imports, and AI requests. Production error monitoring can be enabled by setting `SENTRY_DSN` (and optionally `SENTRY_ENVIRONMENT`) in Vercel. Events exclude request bodies, headers, cookies, user identifiers, and exception values; configure alert rules in the monitoring project after adding the DSN. No monitoring DSN is committed.
 
-The AI client accepts an OpenAI-compatible hosted endpoint via `AI_PROVIDER=openai-compatible`, `AI_API_BASE_URL`, `AI_API_KEY`, and `AI_MODEL`. Production currently remains `AI_PROVIDER=disabled` until the owner chooses and configures a provider. Do not configure a paid provider without explicit approval.
+Production AI is disabled until Cloudflare Workers AI is configured with `AI_PROVIDER=cloudflare-workers-ai`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKERS_FREE_CONFIRMED=true`, `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_EMBED_MODEL`, and `AI_WHISPER_MODEL`. The confirmation flag must only be set after the account owner verifies Workers Free; it is an assertion, not an automated billing-plan check. No billing upgrade or paid fallback is configured. Backend request caps and timeouts are documented in `backend/.env.example`. The app must not be described as live-verified until real authenticated provider tests pass.
 
 The API requires login. Passwords are PBKDF2-SHA256 hashed, sessions are random opaque tokens stored as hashes in MongoDB, and the browser session cookie is HttpOnly, SameSite Strict, and Secure in production. All application API routes except health and account registration/login require a session. Learner data reads and writes are scoped to that authenticated account in backend queries. The first account on a database adopts the existing single-learner `default` records so current data is retained; use a new Atlas database for an empty deployment.
 
@@ -265,7 +265,7 @@ python scripts/migrate_local_uploads_to_s3.py
 python scripts/migrate_local_uploads_to_s3.py --apply
 ```
 
-Render's free API service may sleep after inactivity, and its local filesystem is temporary; user uploads are stored outside it. AI is disabled in Render by default. Hosted AI can be configured later with backend-only `AI_PROVIDER=openai-compatible`, `AI_API_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` (and optionally `AI_EMBED_MODEL`). No AI vendor or paid provider is activated automatically.
+Render's free API service may sleep after inactivity, and its local filesystem is temporary; user uploads are stored outside it. AI is disabled in Render by default. If configured, production AI must use backend-only Cloudflare Workers AI settings, and the Cloudflare account must remain on Workers Free. No AI vendor or paid provider is activated automatically.
 
 The Render API health check is `/api/v1/health`. Required production settings include `APP_ENV=production`, a remote `MONGODB_URI`, explicit `CORS_ORIGINS`, `STORAGE_PROVIDER=s3`, and the `S3_*` settings. Configure the corresponding secrets in Render's Environment UI; do not add them to Git. The complete variable list and local development defaults are in `backend/.env.example`.
 

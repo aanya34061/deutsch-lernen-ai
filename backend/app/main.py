@@ -1,6 +1,5 @@
 import logging
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -8,7 +7,7 @@ from pymongo.errors import PyMongoError
 from app.config import settings
 from app.database import connect_to_mongo, close_mongo_connection
 from app.routers import auth, health, dashboard, levels, library, lessons, exercises, vocabulary, tutor, practice, study
-from app.security import authenticate_request, reset_request_user
+from app.security import authenticate_request, normalize_origin, reset_request_user, resolve_request_origin
 from app.services.storage_service import ObjectStorage
 from app.rate_limit import enforce_request_limit
 
@@ -102,10 +101,11 @@ async def learner_session_middleware(request: Request, call_next):
             )
         origin = request.headers.get("origin")
         if origin:
-            request_origin = f"{request.url.scheme}://{request.url.netloc}"
-            parsed_origin = urlsplit(origin)
-            normalized_origin = f"{parsed_origin.scheme}://{parsed_origin.netloc}"
-            if normalized_origin != request_origin and normalized_origin not in settings.cors_origin_list:
+            request_origin = resolve_request_origin(request)
+            normalized_origin = normalize_origin(origin)
+            if not normalized_origin or (
+                normalized_origin != request_origin and normalized_origin not in settings.cors_origin_list
+            ):
                 return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
         try:
             _, user_id_token, user_token = await authenticate_request(request)

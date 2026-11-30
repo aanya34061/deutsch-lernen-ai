@@ -1,9 +1,11 @@
 import contextvars
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
 
@@ -12,6 +14,27 @@ from app.database import get_db
 
 _current_user_id: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("current_user_id", default=None)
 _current_user: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("current_user", default=None)
+
+
+def resolve_request_origin(request: Request) -> str:
+    """Resolve the effective request origin, honoring Vercel edge headers when deployed."""
+    scheme = request.url.scheme or "http"
+    netloc = request.url.netloc
+    if os.environ.get("VERCEL") == "1":
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+        if forwarded_proto in {"http", "https"}:
+            scheme = forwarded_proto
+        forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",", 1)[0].strip()
+        if forwarded_host:
+            netloc = forwarded_host
+    return f"{scheme}://{netloc}".rstrip("/")
+
+
+def normalize_origin(origin: str) -> str:
+    parsed = urlsplit(origin.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
 
 
 def current_user_id() -> str:
@@ -32,9 +55,31 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def public_account(account: dict) -> dict:
+    return {
+        "id": str(account["_id"]),
+        "username": account["username"],
+        "name": account.get("name") or account["username"],
+        "email": account.get("email"),
+        "email_verified": bool(account.get("email_verified", False)),
+        "picture": account.get("picture"),
+        "auth_provider": account.get("auth_provider", "local"),
+        "role": account.get("role", "learner"),
+        "current_level": account.get("current_level", "A1"),
+        "target_level": account.get("target_level", "B1"),
+    }
+
+
 async def authenticate_request(request: Request) -> tuple[Optional[dict], Optional[contextvars.Token], Optional[contextvars.Token]]:
     path = request.url.path
-    if path in {"/api/v1/health", "/api/v1/auth/register", "/api/v1/auth/login"}:
+    if path in {
+        "/api/v1/health",
+        "/api/v1/auth/register",
+        "/api/v1/auth/login",
+        "/api/v1/auth/google/config",
+        "/api/v1/auth/google/start",
+        "/api/v1/auth/google/callback",
+    }:
         return None, None, None
 
     token = request.cookies.get(settings.SESSION_COOKIE_NAME)
@@ -48,8 +93,13 @@ async def authenticate_request(request: Request) -> tuple[Optional[dict], Option
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please log in again.")
 
     origin = request.headers.get("origin")
-    if origin and origin.rstrip("/") not in settings.cors_origin_list:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Request origin is not allowed.")
+    if origin:
+        normalized_origin = normalize_origin(origin)
+        if not normalized_origin or (
+            normalized_origin != resolve_request_origin(request)
+            and normalized_origin not in settings.cors_origin_list
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Request origin is not allowed.")
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         csrf_cookie = request.cookies.get("deutsch_csrf")
         csrf_header = request.headers.get("x-csrf-token")
@@ -64,13 +114,7 @@ async def authenticate_request(request: Request) -> tuple[Optional[dict], Option
     account = await get_db().accounts.find_one({"_id": session["account_id"], "disabled": {"$ne": True}})
     if not account:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is unavailable. Please log in again.")
-    user = {
-        "id": str(account["_id"]),
-        "username": account["username"],
-        "name": account.get("name") or account["username"],
-        "current_level": account.get("current_level", "A1"),
-        "target_level": account.get("target_level", "B1"),
-    }
+    user = public_account(account)
     return user, _current_user_id.set(user["id"]), _current_user.set(user)
 
 

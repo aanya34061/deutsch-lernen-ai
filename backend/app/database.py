@@ -1,13 +1,88 @@
 import logging
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Any, Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from app.config import settings
 
 logger = logging.getLogger("german_app.database")
 
+
+@dataclass(frozen=True)
+class IndexDefinition:
+    identifier: str
+    collection: str
+    keys: Any
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+# Keep these definitions centralized so startup, readiness, and tests agree on
+# which indexes are required. Repeating create_index with the same keys/options
+# is idempotent in MongoDB: existing compatible indexes are retained.
+REQUIRED_INDEXES = (
+    IndexDefinition("accounts.username_unique", "accounts", "username", {"unique": True}),
+    IndexDefinition(
+        "accounts.google_sub_unique",
+        "accounts",
+        "google_sub",
+        {"unique": True, "partialFilterExpression": {"google_sub": {"$type": "string"}}},
+    ),
+    IndexDefinition(
+        "accounts.email_unique",
+        "accounts",
+        "email",
+        {"unique": True, "partialFilterExpression": {"email": {"$type": "string"}}},
+    ),
+    IndexDefinition("sessions.token_hash_unique", "sessions", "token_hash", {"unique": True}),
+    IndexDefinition("sessions.expires_at_ttl", "sessions", "expires_at", {"expireAfterSeconds": 0}),
+    IndexDefinition("oauth_states.state_hash_unique", "oauth_states", "state_hash", {"unique": True}),
+    IndexDefinition("oauth_states.expires_at_ttl", "oauth_states", "expires_at", {"expireAfterSeconds": 0}),
+    IndexDefinition("request_limits.expires_at_ttl", "request_limits", "expires_at", {"expireAfterSeconds": 0}),
+    IndexDefinition("users.username_unique", "users", "username", {"unique": True}),
+    IndexDefinition("materials.cefr_level_topic", "materials", [("cefr_level", 1), ("topic", 1)]),
+    IndexDefinition("materials.status", "materials", "status"),
+    IndexDefinition("materials.user_id_created_at", "materials", [("user_id", 1), ("created_at", -1)]),
+    IndexDefinition("materials.user_id_upload_hash", "materials", [("user_id", 1), ("upload_hash", 1)]),
+    IndexDefinition("study_notes.user_material_current", "study_notes", [("user_id", 1), ("material_id", 1), ("is_current", 1)]),
+    IndexDefinition("study_notes.material_content_hash", "study_notes", [("material_id", 1), ("content_hash", 1)]),
+    IndexDefinition("exercises.material_content_hash", "exercises", [("material_id", 1), ("content_hash", 1)]),
+    IndexDefinition("knowledge_chunks.material_id", "knowledge_chunks", "material_id"),
+    IndexDefinition("knowledge_chunks.cefr_level_topic", "knowledge_chunks", [("cefr_level", 1), ("topic", 1)]),
+    IndexDefinition("lessons.cefr_level_order", "lessons", [("cefr_level", 1), ("order", 1)]),
+    IndexDefinition("curriculum_modules.module_id_unique", "curriculum_modules", "module_id", {"unique": True}),
+    IndexDefinition("curriculum_modules.level_status_order", "curriculum_modules", [("level", 1), ("publication_status", 1), ("order", 1)]),
+    IndexDefinition("curriculum_topics.topic_id_unique", "curriculum_topics", "topic_id", {"unique": True}),
+    IndexDefinition("curriculum_topics.module_status_order", "curriculum_topics", [("module_id", 1), ("publication_status", 1), ("order", 1)]),
+    IndexDefinition("curriculum_lessons.lesson_id_unique", "curriculum_lessons", "lesson_id", {"unique": True}),
+    IndexDefinition("curriculum_lessons.cefr_level_order", "curriculum_lessons", [("cefr_level", 1), ("order", 1)]),
+    IndexDefinition("exercises.lesson_id_skill", "exercises", [("lesson_id", 1), ("skill", 1)]),
+    IndexDefinition("exercise_attempts.user_id_timestamp", "exercise_attempts", [("user_id", 1), ("timestamp", -1)]),
+    IndexDefinition("vocabulary.user_id_word_unique", "vocabulary", [("user_id", 1), ("word", 1)], {"unique": True}),
+    IndexDefinition("vocabulary.next_review", "vocabulary", "next_review"),
+    IndexDefinition("conversations.user_id_timestamp", "conversations", [("user_id", 1), ("timestamp", -1)]),
+    IndexDefinition("practice_reading.cefr_level_topic", "practice_reading", [("cefr_level", 1), ("topic", 1)]),
+    IndexDefinition("practice_listening.cefr_level_topic", "practice_listening", [("cefr_level", 1), ("topic", 1)]),
+    IndexDefinition("listening_resource_completions.user_resource_unique", "listening_resource_completions", [("user_id", 1), ("resource_id", 1)], {"unique": True}),
+    IndexDefinition("practice_writing_prompts.cefr_level_topic", "practice_writing_prompts", [("cefr_level", 1), ("topic", 1)]),
+    IndexDefinition("writing_drafts.prompt_id_user_id", "writing_drafts", [("prompt_id", 1), ("user_id", 1)]),
+    IndexDefinition("writing_submissions.user_id_timestamp", "writing_submissions", [("user_id", 1), ("timestamp", -1)]),
+    IndexDefinition("speaking_sessions.user_id_updated_at", "speaking_sessions", [("user_id", 1), ("updated_at", -1)]),
+)
+
+
+def _new_index_status(status: str = "not_initialized") -> dict[str, Any]:
+    return {
+        "status": status,
+        "required": len(REQUIRED_INDEXES),
+        "initialized": 0,
+        "failed": 0,
+        "failures": [],
+    }
+
+
 class Database:
     client: Optional[AsyncIOMotorClient] = None
     db: Optional[AsyncIOMotorDatabase] = None
+    index_initialization: dict[str, Any] = _new_index_status()
 
 db_instance = Database()
 
@@ -50,66 +125,67 @@ def get_collection(collection_name: str):
     return get_db()[collection_name]
 
 async def check_db_health() -> dict:
+    index_status = {
+        **db_instance.index_initialization,
+        "failures": [dict(failure) for failure in db_instance.index_initialization["failures"]],
+    }
     if db_instance.client is None:
-        return {"status": "disconnected", "error": "Client not initialized"}
+        return {"status": "disconnected", "error": "Client not initialized", "indexes": index_status}
     try:
         await db_instance.client.admin.command('ping')
-        return {"status": "connected", "database": settings.MONGODB_DB_NAME}
+        return {"status": "connected", "database": settings.MONGODB_DB_NAME, "indexes": index_status}
     except Exception as e:
         logger.warning("MongoDB health check failed (%s).", type(e).__name__)
-        return {"status": "error", "error": "Database health check failed"}
+        return {"status": "error", "error": "Database health check failed", "indexes": index_status}
 
 async def init_db_indexes():
-    """Ensure essential indexes for collections exist."""
+    """Attempt every required index and retain sanitized initialization status."""
+    db_instance.index_initialization = _new_index_status("initializing")
     try:
         db = get_db()
-        await db.accounts.create_index("username", unique=True)
-        await db.sessions.create_index("token_hash", unique=True)
-        await db.sessions.create_index("expires_at", expireAfterSeconds=0)
-        await db.request_limits.create_index("expires_at", expireAfterSeconds=0)
-        # users
-        await db.users.create_index("username", unique=True)
-        # materials
-        await db.materials.create_index([("cefr_level", 1), ("topic", 1)])
-        await db.materials.create_index("status")
-        await db.materials.create_index([("user_id", 1), ("created_at", -1)])
-        await db.materials.create_index([("user_id", 1), ("upload_hash", 1)])
-        await db.study_notes.create_index([("user_id", 1), ("material_id", 1), ("is_current", 1)])
-        await db.study_notes.create_index([("material_id", 1), ("content_hash", 1)])
-        await db.exercises.create_index([("material_id", 1), ("content_hash", 1)])
-        # chunks
-        await db.knowledge_chunks.create_index("material_id")
-        await db.knowledge_chunks.create_index([("cefr_level", 1), ("topic", 1)])
-        # lessons
-        await db.lessons.create_index([("cefr_level", 1), ("order", 1)])
-        await db.curriculum_modules.create_index("module_id", unique=True)
-        await db.curriculum_modules.create_index([("level", 1), ("publication_status", 1), ("order", 1)])
-        await db.curriculum_topics.create_index("topic_id", unique=True)
-        await db.curriculum_topics.create_index([("module_id", 1), ("publication_status", 1), ("order", 1)])
-        await db.curriculum_lessons.create_index("lesson_id", unique=True)
-        await db.curriculum_lessons.create_index([("cefr_level", 1), ("order", 1)])
-        # exercises
-        await db.exercises.create_index([("lesson_id", 1), ("skill", 1)])
-        # attempts
-        await db.exercise_attempts.create_index([("user_id", 1), ("timestamp", -1)])
-        # vocabulary
-        await db.vocabulary.create_index([("user_id", 1), ("word", 1)], unique=True)
-        await db.vocabulary.create_index("next_review")
-        # conversations
-        await db.conversations.create_index([("user_id", 1), ("timestamp", -1)])
-        # practice reading, listening, writing, speaking (Phase 5)
-        await db.practice_reading.create_index([("cefr_level", 1), ("topic", 1)])
-        await db.practice_listening.create_index([("cefr_level", 1), ("topic", 1)])
-        await db.listening_resource_completions.create_index(
-            [("user_id", 1), ("resource_id", 1)], unique=True
+    except Exception as exc:
+        failure = {"index": "database", "exception": type(exc).__name__}
+        db_instance.index_initialization = {
+            **_new_index_status("failed"),
+            "failed": 1,
+            "failures": [failure],
+        }
+        logger.error(
+            "MongoDB index initialization failed (index=%s exception_class=%s)",
+            failure["index"], failure["exception"],
         )
-        await db.practice_writing_prompts.create_index([("cefr_level", 1), ("topic", 1)])
-        await db.writing_drafts.create_index([("prompt_id", 1), ("user_id", 1)])
-        await db.writing_submissions.create_index([("user_id", 1), ("timestamp", -1)])
-        await db.speaking_sessions.create_index([("user_id", 1), ("updated_at", -1)])
-        logger.info("Database indexes initialized successfully.")
-    except Exception as e:
-        logger.warning(f"Error initializing indexes: {e}")
+        return dict(db_instance.index_initialization)
+
+    failures = []
+    initialized = 0
+    for index in REQUIRED_INDEXES:
+        try:
+            await db[index.collection].create_index(index.keys, **index.options)
+            initialized += 1
+        except Exception as exc:
+            failure = {"index": index.identifier, "exception": type(exc).__name__}
+            failures.append(failure)
+            logger.error(
+                "MongoDB index initialization failed (index=%s exception_class=%s)",
+                index.identifier, type(exc).__name__,
+            )
+
+    status = "failed" if failures else "initialized"
+    db_instance.index_initialization = {
+        "status": status,
+        "required": len(REQUIRED_INDEXES),
+        "initialized": initialized,
+        "failed": len(failures),
+        "failures": failures,
+    }
+    if failures:
+        logger.error(
+            "MongoDB index initialization incomplete (initialized=%d required=%d failed=%d)",
+            initialized, len(REQUIRED_INDEXES), len(failures),
+        )
+    else:
+        logger.info("MongoDB index initialization complete (initialized=%d required=%d)", initialized, len(REQUIRED_INDEXES))
+    return dict(db_instance.index_initialization)
 
 async def hide_legacy_demo_records():
     """Label known legacy records and assign unowned records to this single-user app owner."""

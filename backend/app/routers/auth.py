@@ -10,7 +10,17 @@ from pymongo.errors import DuplicateKeyError
 
 from app.config import settings
 from app.database import get_db
-from app.security import create_session, current_user, migrate_legacy_default_records
+from app.security import create_session, current_user, migrate_legacy_default_records, public_account
+from app.services.google_auth_service import (
+    OAUTH_STATE_COOKIE_NAME,
+    OAUTH_STATE_TTL_SECONDS,
+    consume_oauth_state,
+    create_google_authorization_request,
+    exchange_google_code,
+    find_or_create_google_account,
+    is_google_auth_configured,
+    verify_google_id_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 _PASSWORD_ITERATIONS = 310_000
@@ -20,6 +30,17 @@ class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
     password: str = Field(min_length=12, max_length=128)
     name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+
+
+class GoogleStartRequest(BaseModel):
+    redirect_to: Optional[str] = Field(default="/", max_length=256)
+    redirect_uri: Optional[str] = Field(default=None, max_length=512)
+
+
+class GoogleCallbackRequest(BaseModel):
+    code: Optional[str] = Field(default=None, max_length=2048)
+    state: Optional[str] = Field(default=None, max_length=512)
+    error: Optional[str] = Field(default=None, max_length=128)
 
 
 def _password_hash(password: str, salt: bytes) -> str:
@@ -33,20 +54,32 @@ def _set_auth_cookies(response: Response, token: str, csrf: str) -> None:
     response.set_cookie("deutsch_csrf", csrf, httponly=False, **common)
 
 
-def _public_account(account: dict) -> dict:
-    return {
-        "id": str(account["_id"]),
-        "username": account["username"],
-        "name": account.get("name") or account["username"],
-        "current_level": account.get("current_level", "A1"),
-        "target_level": account.get("target_level", "B1"),
-    }
-
-
 def _set_csrf_cookie(response: Response, csrf: str) -> None:
     response.set_cookie(
         "deutsch_csrf", csrf, httponly=False, secure=settings.APP_ENV.lower() == "production",
         samesite="strict", path="/", max_age=settings.SESSION_TTL_DAYS * 86400,
+    )
+
+
+def _set_oauth_state_cookie(response: Response, browser_binding: str) -> None:
+    response.set_cookie(
+        OAUTH_STATE_COOKIE_NAME,
+        browser_binding,
+        httponly=True,
+        secure=settings.APP_ENV.lower() == "production",
+        samesite="lax",
+        path="/",
+        max_age=OAUTH_STATE_TTL_SECONDS,
+    )
+
+
+def _clear_oauth_state_cookie(response: Response) -> None:
+    response.delete_cookie(
+        OAUTH_STATE_COOKIE_NAME,
+        path="/",
+        secure=settings.APP_ENV.lower() == "production",
+        httponly=True,
+        samesite="lax",
     )
 
 
@@ -60,6 +93,9 @@ async def register(data: Credentials, response: Response):
         "password_salt": salt.hex(),
         "password_hash": _password_hash(data.password, salt),
         "password_iterations": _PASSWORD_ITERATIONS,
+        "auth_provider": "local",
+        "auth_providers": ["local"],
+        "role": "learner",
         "current_level": "A1",
         "target_level": "B1",
         "created_at": datetime.now(timezone.utc),
@@ -74,7 +110,7 @@ async def register(data: Credentials, response: Response):
     account = await get_db().accounts.find_one({"_id": result.inserted_id})
     token, csrf, _ = await create_session(result.inserted_id)
     _set_auth_cookies(response, token, csrf)
-    return {**_public_account(account), "csrf_token": csrf}
+    return {**public_account(account), "csrf_token": csrf}
 
 
 @router.post("/login")
@@ -93,7 +129,67 @@ async def login(data: Credentials, response: Response):
         raise HTTPException(status_code=401, detail="Username or password is incorrect.")
     token, csrf, _ = await create_session(account["_id"])
     _set_auth_cookies(response, token, csrf)
-    return {**_public_account(account), "csrf_token": csrf}
+    return {**public_account(account), "csrf_token": csrf}
+
+
+@router.get("/google/config")
+async def google_config():
+    return {
+        "enabled": is_google_auth_configured(),
+        "client_id": settings.GOOGLE_CLIENT_ID.strip() if is_google_auth_configured() else None,
+    }
+
+
+@router.post("/google/start")
+async def google_start(request: Request, response: Response, data: Optional[GoogleStartRequest] = None):
+    payload = data or GoogleStartRequest()
+    authorization_url, browser_binding = await create_google_authorization_request(
+        request,
+        redirect_to=payload.redirect_to,
+        requested_redirect_uri=payload.redirect_uri,
+    )
+    _set_oauth_state_cookie(response, browser_binding)
+    return {"authorization_url": authorization_url}
+
+
+@router.post("/google/callback")
+async def google_callback(data: GoogleCallbackRequest, request: Request, response: Response):
+    if not is_google_auth_configured():
+        _clear_oauth_state_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured on this server.",
+        )
+
+    browser_binding = request.cookies.get(OAUTH_STATE_COOKIE_NAME)
+    _clear_oauth_state_cookie(response)
+
+    state_doc = await consume_oauth_state(data.state, browser_binding)
+
+    if data.error:
+        if data.error == "access_denied":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in was cancelled.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in failed. Please try again.")
+
+    if not data.code or not data.code.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing Google authorization code.")
+
+    raw_id_token = await exchange_google_code(
+        code=data.code.strip(),
+        code_verifier=state_doc["code_verifier"],
+        redirect_uri=state_doc["redirect_uri"],
+    )
+    profile = await verify_google_id_token(raw_id_token, state_doc["nonce_hash"])
+    account, is_new_user = await find_or_create_google_account(profile)
+
+    token, csrf, _ = await create_session(account["_id"])
+    _set_auth_cookies(response, token, csrf)
+    return {
+        **public_account(account),
+        "csrf_token": csrf,
+        "redirect_to": state_doc.get("redirect_to", "/"),
+        "is_new_user": is_new_user,
+    }
 
 
 @router.get("/me")

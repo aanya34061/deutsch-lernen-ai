@@ -24,7 +24,7 @@ from app.models.practice import (
     PracticeProgressResponse,
     SkillMetric
 )
-from app.services.ollama_service import OllamaService
+from app.services.ollama_service import OllamaService, AIQuotaExceededError, OllamaError, OllamaNotRunningError
 from app.data.practice_reading_data import STARTING_READING_EXERCISES
 from app.data.practice_speaking_data import STARTING_SPEAKING_SCENARIOS
 from app.data.listening_resources import LISTENING_RESOURCE_CATALOG
@@ -559,25 +559,35 @@ class PracticeService:
 
         eval_result = None
 
-        # Try local Ollama evaluation
+        # AI evaluation uses the configured server-side provider. Rule-based
+        # feedback remains available only when Cloudflare is not the selected AI.
         try:
             status = await OllamaService.check_status()
+            if OllamaService._provider() == "cloudflare-workers-ai" and not status.get("is_ready"):
+                raise OllamaNotRunningError("Cloudflare Workers AI is temporarily unavailable or not configured.")
             if status.get("is_ready"):
                 system_prompt = (
                     "You are Klara, an expert German language teacher. Evaluate the learner's German writing submission.\n"
                     f"The learner's target CEFR level is {level}.\n"
+                    "Evaluate grammar, sentence structure, word order, vocabulary, spelling/capitalization, punctuation, and CEFR-level appropriateness.\n"
                     "Output ONLY a valid JSON object matching this schema without any markdown commentary outside the JSON:\n"
                     "{\n"
                     '  "corrected_text": "Corrected German text preserving learner\'s meaning",\n'
                     '  "grammar_mistakes": ["Specific grammar errors with brief reasons"],\n'
                     '  "word_order_mistakes": ["Word order issues (e.g. verb position)"],\n'
+                    '  "sentence_structure_mistakes": ["Sentence structure issues and reasons"],\n'
                     '  "article_mistakes": ["Gender or case errors"],\n'
                     '  "spelling_mistakes": ["Spelling and capitalization errors (German nouns)"],\n'
+                    '  "punctuation_mistakes": ["Punctuation issues and corrections"],\n'
+                    '  "mistake_explanations": ["Each specific mistake and why it is wrong"],\n'
                     '  "explanation_en": "Clear, encouraging explanation in simple English",\n'
-                    '  "natural_alternative_de": "A more natural, idiomatic phrasing in German",\n'
+                    '  "improved_version_de": "A more natural version preserving the learner\'s meaning",\n'
+                    '  "level_appropriateness": "Whether the writing is appropriate for the target CEFR level and why",\n'
+                    '  "vocabulary_suggestions": ["Useful vocabulary alternatives with English meanings"],\n'
                     '  "suggestions": ["1-2 actionable tips for improvement"],\n'
-                    '  "score": 85 // integer 0 to 100 based on level-appropriate accuracy\n'
-                    "}"
+                    '  "score": null\n'
+                    "}\n"
+                    "Set score to null unless the full evaluation is complete and a defensible 0-100 score can be assigned."
                 )
 
                 user_prompt = (
@@ -601,21 +611,54 @@ class PracticeService:
                 e_idx = json_str.rfind('}')
                 if s_idx != -1 and e_idx != -1:
                     parsed = json.loads(json_str[s_idx:e_idx+1])
-                    eval_result = {
-                        "corrected_text": parsed.get("corrected_text") or clean_text,
-                        "grammar_mistakes": parsed.get("grammar_mistakes") or [],
-                        "word_order_mistakes": parsed.get("word_order_mistakes") or [],
-                        "article_mistakes": parsed.get("article_mistakes") or [],
-                        "spelling_mistakes": parsed.get("spelling_mistakes") or [],
-                        "explanation_en": parsed.get("explanation_en") or "Good effort! Reviewed your grammar and sentence structure.",
-                        "natural_alternative_de": parsed.get("natural_alternative_de") or (prompt.sample_solution_de if prompt else None),
-                        "suggestions": parsed.get("suggestions") or [],
-                        "score": max(0, min(100, int(parsed.get("score", 80)))),
+                    list_fields = ("grammar_mistakes", "word_order_mistakes", "sentence_structure_mistakes", "article_mistakes", "spelling_mistakes", "punctuation_mistakes", "mistake_explanations", "suggestions", "vocabulary_suggestions")
+                    cloudflare = OllamaService._provider() == "cloudflare-workers-ai"
+                    required_text = ("corrected_text", "explanation_en", "improved_version_de", "level_appropriateness") if cloudflare else ("corrected_text", "explanation_en")
+                    valid_lists = all(
+                        key not in parsed or (isinstance(parsed[key], list) and all(isinstance(value, str) for value in parsed[key]))
+                        for key in list_fields
+                    ) if isinstance(parsed, dict) else False
+                    valid = (
+                        isinstance(parsed, dict)
+                        and all(isinstance(parsed.get(key), str) and parsed[key].strip() for key in required_text)
+                        and valid_lists
+                        and (not cloudflare or all(isinstance(parsed.get(key), list) for key in list_fields))
+                    )
+                    if not valid:
+                        if OllamaService._provider() == "cloudflare-workers-ai":
+                            raise OllamaError("The AI response did not contain complete writing feedback. No evaluation was saved.")
+                    else:
+                        raw_score = parsed.get("score")
+                        valid_score = isinstance(raw_score, int) and not isinstance(raw_score, bool) and 0 <= raw_score <= 100
+                        eval_result = {
+                        "corrected_text": parsed["corrected_text"].strip(),
+                        "grammar_mistakes": parsed.get("grammar_mistakes", []),
+                        "word_order_mistakes": parsed.get("word_order_mistakes", []),
+                        "sentence_structure_mistakes": parsed.get("sentence_structure_mistakes", []),
+                        "article_mistakes": parsed.get("article_mistakes", []),
+                        "spelling_mistakes": parsed.get("spelling_mistakes", []),
+                        "punctuation_mistakes": parsed.get("punctuation_mistakes", []),
+                        "mistake_explanations": parsed.get("mistake_explanations", []),
+                        "explanation_en": parsed["explanation_en"].strip(),
+                        "natural_alternative_de": (parsed.get("improved_version_de") or parsed.get("natural_alternative_de") or "").strip() or None,
+                        "improved_version_de": (parsed.get("improved_version_de") or parsed.get("natural_alternative_de") or "").strip() or None,
+                        "level_appropriateness": parsed.get("level_appropriateness"),
+                        "vocabulary_suggestions": parsed.get("vocabulary_suggestions", []),
+                        "suggestions": parsed.get("suggestions", []),
+                        "score": max(0, min(100, raw_score)) if valid_score else None,
                         "is_ai_evaluated": True,
-                        "evaluation_source": "ollama"
-                    }
+                        "evaluation_source": "cloudflare-workers-ai" if OllamaService._provider() == "cloudflare-workers-ai" else "ollama"
+                        }
+                elif OllamaService._provider() == "cloudflare-workers-ai":
+                    raise OllamaError("The AI response could not be parsed as writing feedback. No evaluation was saved.")
+        except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
+            if OllamaService._provider() == "cloudflare-workers-ai":
+                raise
+            logger.info("Local AI writing evaluation unavailable; using explicitly labeled rule-based feedback.")
         except Exception as e:
-            logger.info(f"Ollama writing evaluation unavailable or failed ({e}); falling back to deterministic check.")
+            if OllamaService._provider() == "cloudflare-workers-ai":
+                raise OllamaError("Writing evaluation is temporarily unavailable. Please try again.") from e
+            logger.info("Local AI writing evaluation failed; using explicitly labeled rule-based feedback (%s).", type(e).__name__)
 
         # Fallback to rule-based evaluation
         if not eval_result:
@@ -629,10 +672,16 @@ class PracticeService:
             corrected_text=eval_result["corrected_text"],
             grammar_mistakes=eval_result["grammar_mistakes"],
             word_order_mistakes=eval_result["word_order_mistakes"],
+            sentence_structure_mistakes=eval_result.get("sentence_structure_mistakes", []),
             article_mistakes=eval_result["article_mistakes"],
             spelling_mistakes=eval_result["spelling_mistakes"],
+            punctuation_mistakes=eval_result.get("punctuation_mistakes", []),
+            mistake_explanations=eval_result.get("mistake_explanations", []),
             explanation_en=eval_result["explanation_en"],
             natural_alternative_de=eval_result.get("natural_alternative_de"),
+            improved_version_de=eval_result.get("improved_version_de") or eval_result.get("natural_alternative_de"),
+            level_appropriateness=eval_result.get("level_appropriateness"),
+            vocabulary_suggestions=eval_result.get("vocabulary_suggestions", []),
             suggestions=eval_result["suggestions"],
             score=eval_result["score"],
             is_ai_evaluated=eval_result["is_ai_evaluated"],
@@ -831,12 +880,16 @@ class PracticeService:
                     corr_note = parsed.get("correction_en")
                     if corr_note:
                         corrections = {"note": corr_note}
+        except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
+            if OllamaService._provider() == "cloudflare-workers-ai":
+                raise
+            raise RuntimeError("The local AI speaking partner is unavailable. Your message was not saved; please try again later.")
         except Exception as e:
-            logger.info(f"Ollama speaking partner unavailable ({e}).")
-            raise RuntimeError("The local AI speaking partner is unavailable. Your message was not saved; please try again later.") from e
+            logger.info("Speaking partner unavailable (%s).", type(e).__name__)
+            raise RuntimeError("The AI speaking partner is unavailable. Your message was not saved; please try again later.") from e
 
         if not tutor_reply_de:
-            raise RuntimeError("The local AI did not return a speaking response. Your message was not saved; please try again.")
+            raise OllamaError("The AI did not return a speaking response. Your message was not saved; please try again.")
 
         # Append messages to session
         user_turn = {

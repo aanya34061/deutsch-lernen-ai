@@ -169,9 +169,9 @@ class WritingDraftResponse(BaseModel):
 
 class WritingSubmissionRequest(BaseModel):
     prompt_id: str
-    content: str
-    cefr_level: str = "A1"
-    time_spent_seconds: Optional[int] = None
+    content: str = Field(..., min_length=1, max_length=4000)
+    cefr_level: str = Field("A1", pattern="^(A1|A2|B1)$")
+    time_spent_seconds: Optional[int] = Field(default=None, ge=0, le=86400)
 
 class WritingEvaluationResponse(BaseModel):
     id: str
@@ -180,10 +180,16 @@ class WritingEvaluationResponse(BaseModel):
     corrected_text: str
     grammar_mistakes: List[str] = []
     word_order_mistakes: List[str] = []
+    sentence_structure_mistakes: List[str] = []
     article_mistakes: List[str] = []
     spelling_mistakes: List[str] = []
+    punctuation_mistakes: List[str] = []
+    mistake_explanations: List[str] = []
     explanation_en: str
     natural_alternative_de: Optional[str] = None
+    improved_version_de: Optional[str] = None
+    level_appropriateness: Optional[str] = None
+    vocabulary_suggestions: List[str] = []
     suggestions: List[str] = []
     score: Optional[int] = None  # omitted for deterministic rule-based feedback
     is_ai_evaluated: bool = True
@@ -208,11 +214,11 @@ class SpeakingScenario(BaseModel):
 
 class SpeakingSessionStartRequest(BaseModel):
     scenario_id: Optional[str] = None
-    cefr_level: str = "A1"
-    topic: Optional[str] = None
+    cefr_level: str = Field("A1", pattern="^(A1|A2|B1)$")
+    topic: Optional[str] = Field(None, max_length=120)
 
 class SpeakingMessageRequest(BaseModel):
-    message: str
+    message: str = Field(..., min_length=1, max_length=1200)
     audio_url: Optional[str] = None
 
 class SpeakingMessageResponse(BaseModel):

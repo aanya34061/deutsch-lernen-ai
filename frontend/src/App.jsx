@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import Footer from './components/Footer';
@@ -23,6 +23,7 @@ import { getHealth, getDashboardSummary, updateLearnerLevel, getCurrentUser, ref
 
 export default function App() {
   const location = useLocation();
+  const navigate = useNavigate();
   const previousPath = useRef(location.pathname);
   const [summary, setSummary] = useState(null);
   const [healthStatus, setHealthStatus] = useState(null);
@@ -104,7 +105,13 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    try { await logout(); } finally { setCurrentUser(null); }
+    try {
+      await logout();
+    } finally {
+      setCurrentUser(null);
+      setSummary(null);
+      navigate('/', { replace: true });
+    }
   };
 
   if (currentUser === undefined) {

@@ -15,3 +15,4 @@ pytesseract>=0.3.10
 boto3>=1.35.0
 vercel>=0.5.0
 sentry-sdk>=2.20.0
+google-auth>=2.35.0

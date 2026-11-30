@@ -2,6 +2,7 @@ import logging
 from typing import List, Dict, Any, Optional
 import httpx
 from app.config import settings
+from app.rate_limit import reserve_ai_request, AIRequestLimitExceeded
 
 logger = logging.getLogger("german_app.ollama")
 
@@ -19,6 +20,10 @@ class OllamaModelMissingError(OllamaError):
 
 class OllamaTimeoutError(OllamaError):
     """Raised when an Ollama request times out."""
+    pass
+
+class AIQuotaExceededError(OllamaError):
+    """A free-tier/app request limit prevented an AI call."""
     pass
 
 class OllamaService:
@@ -46,6 +51,23 @@ class OllamaService:
                 "is_running": False, "model_available": False,
                 "message": "AI features are unavailable in this deployment.",
                 "setup_instructions": "A hosted AI provider can be configured by the application owner.",
+            }
+        if provider == "cloudflare-workers-ai":
+            configured = bool(
+                settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_MODEL
+                and settings.AI_EMBED_MODEL and settings.CLOUDFLARE_ACCOUNT_ID
+                and settings.CLOUDFLARE_WORKERS_FREE_CONFIRMED
+            )
+            return {
+                "status": "configured" if configured else "not_configured",
+                "provider": "cloudflare-workers-ai",
+                "is_ready": configured,
+                "is_running": configured,
+                "model_available": configured,
+                "configured_model": settings.AI_MODEL if configured else None,
+                "configured_embed_model": settings.AI_EMBED_MODEL if configured else None,
+                "configured_speech_model": settings.AI_WHISPER_MODEL if configured else None,
+                "message": "Cloudflare Workers AI settings are present; live availability is confirmed on a request." if configured else "Cloudflare settings or Workers Free plan confirmation are missing; AI requests are disabled.",
             }
         if provider in {"openai-compatible", "hosted"}:
             configured = bool(settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_MODEL)
@@ -193,22 +215,51 @@ class OllamaService:
         provider = cls._provider()
         if provider == "disabled":
             raise OllamaNotRunningError("AI tutoring is unavailable because no AI provider is configured.")
-        if provider in {"openai-compatible", "hosted"}:
+        if provider in {"cloudflare-workers-ai", "openai-compatible", "hosted"}:
+            if provider == "cloudflare-workers-ai" and not settings.CLOUDFLARE_WORKERS_FREE_CONFIRMED:
+                raise OllamaNotRunningError("AI requests are disabled until the Cloudflare account is confirmed to be on Workers Free.")
             if not (settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_MODEL):
                 raise OllamaNotRunningError("AI tutoring is unavailable because the hosted provider is not fully configured.")
+            if provider == "cloudflare-workers-ai" and settings.AI_MODEL != "@cf/zai-org/glm-4.7-flash":
+                raise OllamaNotRunningError("The configured chat model is not on the approved Cloudflare Workers Free model list.")
             formatted_messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + [
                 {"role": message.get("role", "user"), "content": message.get("content", "")}
                 for message in messages if message.get("content")
             ]
+            input_limit = min(max(1, settings.AI_MAX_INPUT_CHARS), 20_000) if provider == "cloudflare-workers-ai" else settings.AI_MAX_INPUT_CHARS
+            if sum(len(item["content"]) for item in formatted_messages) > input_limit:
+                raise OllamaError("This request contains too much text for the AI service. Shorten it and try again.")
+            if provider == "cloudflare-workers-ai":
+                try:
+                    await reserve_ai_request()
+                except AIRequestLimitExceeded as exc:
+                    raise AIQuotaExceededError(str(exc)) from exc
             try:
-                async with httpx.AsyncClient(timeout=timeout or settings.OLLAMA_TIMEOUT_SECONDS) as client:
+                chat_payload = {
+                    "model": settings.AI_MODEL,
+                    "messages": formatted_messages,
+                    "temperature": max(0.0, min(1.0, temperature)),
+                }
+                if provider == "cloudflare-workers-ai":
+                    chat_payload["max_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
+                    chat_payload["options"] = {"rejectIfBusy": True}
+                async with httpx.AsyncClient(timeout=timeout or settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
                         f"{settings.AI_API_BASE_URL.rstrip('/')}/chat/completions",
                         headers={"Authorization": f"Bearer {settings.AI_API_KEY}"},
-                        json={"model": settings.AI_MODEL, "messages": formatted_messages, "temperature": max(0.0, min(1.0, temperature))},
+                        json=chat_payload,
                     )
+                    if provider == "cloudflare-workers-ai" and res.status_code == 429:
+                        raise AIQuotaExceededError("Cloudflare Workers AI Free quota is exhausted or temporarily at capacity. AI is temporarily unavailable; try again later.")
+                    if provider == "cloudflare-workers-ai" and res.status_code == 403:
+                        raise OllamaNotRunningError("Cloudflare rejected the configured model or account. No paid model or fallback was attempted.")
                     res.raise_for_status()
-                    return res.json()["choices"][0]["message"]["content"].strip()
+                    content = res.json()["choices"][0]["message"]["content"].strip()
+                    if not content:
+                        raise OllamaError("The AI service returned an empty response. Please try again.")
+                    return content
+            except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
+                raise
             except httpx.TimeoutException as exc:
                 raise OllamaTimeoutError("The hosted AI provider timed out. Please try again.") from exc
             except Exception as exc:
@@ -271,7 +322,7 @@ class OllamaService:
             raise OllamaError(f"Unexpected error calling Ollama chat: {str(e)}")
 
     @classmethod
-    async def generate_embeddings(cls, texts: List[str]) -> Optional[List[List[float]]]:
+    async def generate_embeddings(cls, texts: List[str], task: str = "query") -> Optional[List[List[float]]]:
         """
         Request embeddings from Ollama. Returns None if Ollama is unreachable or
         embed model is unavailable, allowing callers to fall back cleanly.
@@ -281,22 +332,59 @@ class OllamaService:
 
         if cls._provider() == "disabled":
             return None
-        if cls._provider() in {"openai-compatible", "hosted"}:
+        if cls._provider() in {"cloudflare-workers-ai", "openai-compatible", "hosted"}:
+            if cls._provider() == "cloudflare-workers-ai" and not settings.CLOUDFLARE_WORKERS_FREE_CONFIRMED:
+                raise OllamaNotRunningError("Personal Library AI requests are disabled until the Cloudflare Workers Free plan is confirmed.")
             if not (settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_EMBED_MODEL):
+                if cls._provider() == "cloudflare-workers-ai":
+                    raise OllamaNotRunningError("Personal Library retrieval is temporarily unavailable because Cloudflare embeddings are not configured.")
                 return None
+            if cls._provider() == "cloudflare-workers-ai" and settings.AI_EMBED_MODEL != "@cf/google/embeddinggemma-2":
+                raise OllamaNotRunningError("The configured embedding model is not the approved Cloudflare Workers Free model.")
+            input_limit = min(max(1, settings.AI_MAX_INPUT_CHARS), 20_000) if cls._provider() == "cloudflare-workers-ai" else settings.AI_MAX_INPUT_CHARS
+            if any(len(text) > input_limit for text in texts):
+                raise OllamaError("Study text is too large to embed safely.")
+            provider_texts = texts
+            if cls._provider() == "cloudflare-workers-ai":
+                provider_texts = [
+                    (f"task: search result | query: {text}" if task == "query" else f"title: none | text: {text}")
+                    for text in texts
+                ]
+                try:
+                    await reserve_ai_request()
+                except AIRequestLimitExceeded as exc:
+                    raise AIQuotaExceededError(str(exc)) from exc
             try:
-                async with httpx.AsyncClient(timeout=15.0) as client:
+                async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
                         f"{settings.AI_API_BASE_URL.rstrip('/')}/embeddings",
                         headers={"Authorization": f"Bearer {settings.AI_API_KEY}"},
-                        json={"model": settings.AI_EMBED_MODEL, "input": texts},
+                        json={"model": settings.AI_EMBED_MODEL, "input": provider_texts},
                     )
+                    if cls._provider() == "cloudflare-workers-ai" and res.status_code == 429:
+                        raise AIQuotaExceededError("Cloudflare Workers AI Free quota is exhausted or temporarily at capacity.")
+                    if cls._provider() == "cloudflare-workers-ai" and res.status_code == 403:
+                        raise OllamaNotRunningError("Cloudflare rejected the configured embedding model or account. No paid fallback was attempted.")
                     res.raise_for_status()
                     data = res.json().get("data", [])
                     embeddings = [row.get("embedding") for row in data]
-                    return embeddings if len(embeddings) == len(texts) else None
+                    unexpected_cloudflare_dimensions = cls._provider() == "cloudflare-workers-ai" and any(
+                        not isinstance(vector, list) or len(vector) != 768 for vector in embeddings
+                    )
+                    if len(embeddings) != len(texts) or unexpected_cloudflare_dimensions:
+                        logger.warning("Embedding response had an unexpected vector count or dimension")
+                        if cls._provider() == "cloudflare-workers-ai":
+                            raise OllamaError("Cloudflare returned embeddings with an unexpected dimension or count. Personal Library retrieval is unavailable.")
+                        return None
+                    return embeddings
+            except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
+                raise
             except Exception as exc:
                 logger.info("Hosted embeddings unavailable (%s).", type(exc).__name__)
+                if cls._provider() == "cloudflare-workers-ai":
+                    if isinstance(exc, httpx.TimeoutException):
+                        raise OllamaTimeoutError("Cloudflare embeddings timed out. Personal Library retrieval is temporarily unavailable.") from exc
+                    raise OllamaError("Cloudflare embeddings are temporarily unavailable. Personal Library retrieval is unavailable.") from exc
                 return None
         if cls._provider() != "ollama" or not settings.OLLAMA_BASE_URL:
             return None
@@ -332,3 +420,52 @@ class OllamaService:
         except Exception as e:
             logger.debug(f"Ollama embeddings unavailable ({e}); falling back to local vectors.")
             return None
+
+    @classmethod
+    async def transcribe_audio(cls, audio: bytes, language: str = "de") -> str:
+        """Transcribe short learner audio via Cloudflare's model-specific REST API."""
+        if cls._provider() != "cloudflare-workers-ai":
+            raise OllamaNotRunningError("Cloudflare speech recognition is not configured.")
+        if not settings.CLOUDFLARE_WORKERS_FREE_CONFIRMED:
+            raise OllamaNotRunningError("Speech recognition is disabled until the Cloudflare account is confirmed to be on Workers Free.")
+        if settings.AI_WHISPER_MODEL != "@cf/openai/whisper-large-v3-turbo":
+            raise OllamaNotRunningError("The configured speech model is not the approved Cloudflare Workers Free model.")
+        if not audio or len(audio) > min(max(1, settings.AI_MAX_AUDIO_BYTES), 2_000_000):
+            raise OllamaError("Audio is empty or exceeds the maximum supported upload size.")
+        if not (settings.CLOUDFLARE_ACCOUNT_ID and settings.AI_API_KEY):
+            raise OllamaNotRunningError("Cloudflare speech recognition is not fully configured.")
+        try:
+            await reserve_ai_request()
+        except AIRequestLimitExceeded as exc:
+            raise AIQuotaExceededError(str(exc)) from exc
+
+        run_url = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            f"{settings.CLOUDFLARE_ACCOUNT_ID}/ai/run/{settings.AI_WHISPER_MODEL}"
+        )
+        payload = {"audio": list(audio), "task": "transcribe", "language": language}
+        try:
+            async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
+                response = await client.post(
+                    run_url,
+                    headers={"Authorization": f"Bearer {settings.AI_API_KEY}"},
+                    json=payload,
+                )
+                if response.status_code == 429:
+                    raise AIQuotaExceededError("Cloudflare Workers AI Free quota is exhausted or temporarily at capacity. AI is temporarily unavailable; try again later.")
+                if response.status_code == 403:
+                    raise OllamaNotRunningError("Cloudflare rejected the configured speech model or account. No paid fallback was attempted.")
+                response.raise_for_status()
+                payload = response.json()
+                result = payload.get("result", payload) if isinstance(payload, dict) else {}
+                transcript = result.get("text", "").strip() if isinstance(result, dict) else ""
+                if not transcript:
+                    raise OllamaError("No German speech was detected. Please try again or type your response.")
+                return transcript
+        except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
+            raise
+        except httpx.TimeoutException as exc:
+            raise OllamaTimeoutError("Speech transcription timed out. Try a shorter recording or type your response.") from exc
+        except Exception as exc:
+            logger.warning("Cloudflare speech transcription failed (%s).", type(exc).__name__)
+            raise OllamaError("Speech transcription is temporarily unavailable. Please type your response.") from exc

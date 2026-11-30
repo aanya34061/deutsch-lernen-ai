@@ -1,6 +1,6 @@
 import logging
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, UploadFile, File, status
 
 from app.models.practice import (
     ReadingExerciseLearnerView,
@@ -21,6 +21,8 @@ from app.models.practice import (
     PracticeProgressResponse
 )
 from app.services.practice_service import PracticeService
+from app.services.ollama_service import OllamaService, AIQuotaExceededError, OllamaTimeoutError, OllamaError, OllamaNotRunningError
+from app.config import settings
 
 logger = logging.getLogger("german_app.routers.practice")
 
@@ -182,6 +184,12 @@ async def evaluate_writing_submission(req: WritingSubmissionRequest):
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except AIQuotaExceededError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+    except OllamaTimeoutError as e:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(e)) from e
+    except OllamaError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
     except Exception as e:
         logger.error("Writing submission failed (%s).", type(e).__name__)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not save writing submission. Please try again.")
@@ -238,9 +246,41 @@ async def send_speaking_message(session_id: str, req: SpeakingMessageRequest):
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except AIQuotaExceededError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+    except OllamaTimeoutError as e:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(e)) from e
+    except OllamaNotRunningError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="The AI speaking partner is temporarily unavailable. Your message was not saved; please try again.") from e
+    except OllamaError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
     except Exception as e:
         logger.error("Speaking turn failed (%s).", type(e).__name__)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="The speaking service is unavailable. Your message was not confirmed; please try again.")
+
+@router.post("/speaking/transcribe")
+async def transcribe_speaking_audio(file: UploadFile = File(...)):
+    """Transcribe a short German recording through the Cloudflare Workers AI API."""
+    media_type = (file.content_type or "").lower()
+    if not (media_type.startswith("audio/") or media_type == "application/octet-stream"):
+        raise HTTPException(status_code=415, detail="Upload an audio recording to transcribe.")
+    audio_max_bytes = min(max(1, settings.AI_MAX_AUDIO_BYTES), 2_000_000)
+    audio = await file.read(audio_max_bytes + 1)
+    if not audio:
+        raise HTTPException(status_code=400, detail="The audio recording is empty.")
+    if len(audio) > audio_max_bytes:
+        raise HTTPException(status_code=413, detail="The recording exceeds the maximum supported audio size.")
+    try:
+        transcript = await OllamaService.transcribe_audio(audio, language="de")
+        return {"transcript": transcript, "language": "de"}
+    except AIQuotaExceededError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OllamaTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except OllamaNotRunningError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OllamaError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 # ==================== 5. Practice Progress & Analytics ====================
 

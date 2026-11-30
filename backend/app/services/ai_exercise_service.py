@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import get_db
 from app.security import current_user_id
 from app.models.exercise import ExerciseLearnerView
-from app.services.ollama_service import OllamaService
+from app.services.ollama_service import OllamaService, AIQuotaExceededError, OllamaError
 from app.services.curriculum_service import CurriculumService, ALL_STATIC_LESSONS
 
 logger = logging.getLogger("german_app.ai_exercises")
@@ -178,7 +178,9 @@ class AiExerciseService:
             return None
         prompt = item.get("prompt")
         prompt = str(prompt).strip() if prompt is not None else None
-        explanation = str(item.get("explanation_en") or "Review the lesson grammar rules.").strip()
+        explanation = str(item.get("explanation_en") or "").strip()
+        if not explanation:
+            return None
         correct_sentence = item.get("correct_sentence_de")
         correct_sentence = str(correct_sentence).strip() if correct_sentence else None
         alternatives = _clean_strings(item.get("acceptable_alternatives"))
@@ -277,6 +279,8 @@ class AiExerciseService:
             "You are an expert German language test author. Generate high-quality practice questions for German learners.\n"
             "When a Study Material is provided, every question and answer must be directly supported by that source. "
             "Do not introduce outside topics, unstated grammar rules, or made-up source details. Omit a question if unsure.\n"
+            "Include a mix of grammar, vocabulary, translation, sentence correction, and reading comprehension. "
+            "Represent sentence correction using multiple_choice or fill_blank, and reading comprehension using questions about the supplied passage.\n"
             "Output ONLY a valid JSON array of objects. Do not wrap in commentary or markdown conversational text.\n"
             "Each question object must strictly adhere to this schema:\n"
             "[\n"
@@ -302,8 +306,8 @@ class AiExerciseService:
         )
 
         raw_exercises = None
+        cloudflare = OllamaService._provider() == "cloudflare-workers-ai"
         try:
-            # Check Ollama status
             status = await OllamaService.check_status()
             if status["is_ready"]:
                 response_str = await OllamaService.generate_chat(
@@ -312,8 +316,17 @@ class AiExerciseService:
                     temperature=0.2
                 )
                 raw_exercises = cls._extract_json_from_response(response_str)
+            elif cloudflare:
+                raise OllamaError("Cloudflare Workers AI is not configured or available. Exercise generation is temporarily unavailable.")
+        except (AIQuotaExceededError, OllamaError):
+            if cloudflare:
+                raise
+            logger.warning("AI exercise generation is unavailable")
         except Exception as e:
-            logger.warning(f"AI exercise generation failed: {e}")
+            logger.warning("AI exercise generation failed (%s)", type(e).__name__)
+
+        if cloudflare and (not isinstance(raw_exercises, list) or not raw_exercises):
+            raise OllamaError("Cloudflare did not return valid generated exercises. Please try again later.")
 
         if not isinstance(raw_exercises, list):
             raw_exercises = []
@@ -398,6 +411,9 @@ class AiExerciseService:
             )
             if len(validated_docs) >= target_count:
                 break
+
+        if cloudflare and len(validated_docs) < target_count:
+            raise OllamaError("Cloudflare did not return enough valid exercises. No incomplete exercise set was saved.")
 
         # Persist generated exercises into MongoDB exercises collection
         if material_id and len(validated_docs) < target_count:

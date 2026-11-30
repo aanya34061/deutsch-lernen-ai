@@ -39,7 +39,7 @@ export default function TutorPage({ currentLevel }) {
   const [materialsList, setMaterialsList] = useState([]);
   const [lessonsList, setLessonsList] = useState([]);
 
-  // AI & Ollama Status
+  // AI provider status
   const [aiStatus, setAiStatus] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [showSetupModal, setShowSetupModal] = useState(false);
@@ -278,13 +278,12 @@ export default function TutorPage({ currentLevel }) {
     if (aiStatus?.is_ready) {
       return (
         <span
-          className="badge bg-success-subtle text-success border border-success-subtle d-flex align-items-center gap-1 cursor-pointer"
-          title={`Ollama running on ${aiStatus.base_url} with model ${aiStatus.configured_model}`}
+          className={`badge ${aiStatus?.provider === 'cloudflare-workers-ai' ? 'bg-info-subtle text-info border-info' : 'bg-success-subtle text-success border-success-subtle'} border d-flex align-items-center gap-1 cursor-pointer`}
+          title={aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare settings are present; a live request has not verified them.' : `Ollama running on ${aiStatus.base_url} with model ${aiStatus.configured_model}`}
           onClick={() => setShowSetupModal(true)}
           style={{ cursor: 'pointer' }}
         >
-          <span className="pulse-dot online"></span>
-          Ready ({aiStatus.configured_model})
+          {aiStatus?.provider === 'cloudflare-workers-ai' ? `Configured · not live-verified` : <><span className="pulse-dot online"></span>Ready ({aiStatus.configured_model})</>}
         </span>
       );
     }
@@ -330,7 +329,9 @@ export default function TutorPage({ currentLevel }) {
           <small className="text-muted">
             {aiStatus?.status === 'disabled' || aiStatus?.status === 'not_configured'
               ? 'AI is not configured on this preview. The rest of your learning tools remain available.'
-              : 'Patient beginner tutor (Klara) with local AI grounded in your uploaded study notes.'}
+              : aiStatus?.provider === 'cloudflare-workers-ai'
+                ? 'Patient beginner tutor grounded in your uploaded study notes. Provider settings are configured; live availability is checked when you send a request.'
+                : 'Patient beginner tutor (Klara) with local AI grounded in your uploaded study notes.'}
           </small>
         </div>
 
@@ -665,7 +666,7 @@ export default function TutorPage({ currentLevel }) {
                       className="btn btn-sm btn-link text-dark py-0"
                       onClick={() => setShowSetupModal(true)}
                     >
-                      Check Ollama
+                      Check AI status
                     </button>
                   </div>
                 </div>
@@ -713,7 +714,7 @@ export default function TutorPage({ currentLevel }) {
               <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-1 text-muted" style={{ fontSize: '0.75rem' }}>
                 <div>
                   <i className="bi bi-shield-check text-success me-1"></i>
-                  <span>100% Free & Local AI</span>
+                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI · Free-plan status must be verified' : 'Local AI'}</span>
                   {selectedMaterialId && (
                     <span className="ms-2 badge bg-light text-dark border">
                       Source locked to selected material
@@ -805,7 +806,7 @@ export default function TutorPage({ currentLevel }) {
               <div className="modal-header">
                 <h5 className="modal-title fw-bold d-flex align-items-center gap-2">
                   <i className="bi bi-cpu-fill text-primary"></i>
-                  <span>Local AI Engine Status (Ollama)</span>
+                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI Status' : 'Local AI Engine Status (Ollama)'}</span>
                 </h5>
                 <button
                   type="button"
@@ -816,15 +817,15 @@ export default function TutorPage({ currentLevel }) {
               <div className="modal-body p-4">
                 <table className="table table-bordered small mb-3">
                   <tbody>
-                    <tr>
+                    {aiStatus?.provider !== 'cloudflare-workers-ai' && <tr>
                       <th className="bg-light" style={{ width: '40%' }}>Ollama Server</th>
                       <td><code>{aiStatus?.base_url || 'Unknown'}</code></td>
-                    </tr>
+                    </tr>}
                     <tr>
                       <th className="bg-light">Connection</th>
                       <td>
                         <span className={`badge ${aiStatus?.is_running ? 'bg-success' : 'bg-danger'}`}>
-                          {aiStatus?.is_running ? 'Running' : 'Offline'}
+                          {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Configured · not live-verified' : aiStatus?.is_running ? 'Running' : 'Offline'}
                         </span>
                       </td>
                     </tr>
@@ -836,7 +837,7 @@ export default function TutorPage({ currentLevel }) {
                       <th className="bg-light">Model Status</th>
                       <td>
                         <span className={`badge ${aiStatus?.model_available ? 'bg-success' : 'bg-warning text-dark'}`}>
-                          {aiStatus?.model_available ? 'Installed' : 'Missing'}
+                          {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Not live-verified' : aiStatus?.model_available ? 'Installed' : 'Missing'}
                         </span>
                       </td>
                     </tr>
@@ -855,7 +856,9 @@ export default function TutorPage({ currentLevel }) {
                   </tbody>
                 </table>
 
-                <h6 className="fw-bold small text-dark mb-2">How to install & start Ollama:</h6>
+                {aiStatus?.provider === 'cloudflare-workers-ai' ? (
+                  <div className="alert alert-info small mb-3">Cloudflare Workers AI is configured on the backend. Live availability and the account billing plan have not been verified. Keep the account on Workers Free; no paid fallback is configured.</div>
+                ) : <><h6 className="fw-bold small text-dark mb-2">How to install & start Ollama:</h6>
                 <ol className="small text-muted ps-3 mb-3">
                   <li className="mb-1">
                     Download and install Ollama from{' '}
@@ -879,11 +882,11 @@ export default function TutorPage({ currentLevel }) {
                       {aiStatus?.configured_embed_model ? `ollama pull ${aiStatus.configured_embed_model}` : 'Embedding model configuration unavailable.'}
                     </pre>
                   </li>
-                </ol>
+                </ol></>}
 
                 <div className="p-3 bg-light rounded border small text-muted">
                   <i className="bi bi-shield-lock-fill text-success me-1"></i>
-                  <strong>Privacy & Offline Guarantee:</strong> All AI inference runs locally on your machine.
+                  <strong>AI provider:</strong> {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Requests are sent from the backend to Cloudflare Workers AI. Do not enter private information into AI prompts.' : 'Inference runs locally on your machine.'}
                   No subscription, API keys, or paid services are required.
                 </div>
               </div>

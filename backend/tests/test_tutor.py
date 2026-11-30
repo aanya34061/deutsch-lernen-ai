@@ -10,11 +10,133 @@ from app.services.retrieval_service import RetrievalService
 from app.services.ollama_service import (
     OllamaService,
     OllamaNotRunningError,
-    OllamaModelMissingError
+    OllamaModelMissingError,
+    OllamaError,
+    AIQuotaExceededError,
 )
 from app.services.ai_exercise_service import AiExerciseService
 from app.services.tutor_service import TutorService
 from app.security import _current_user_id
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_chat_uses_openai_compatible_contract_and_caps(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+    monkeypatch.setattr(settings, "AI_MAX_OUTPUT_TOKENS", 128)
+    monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
+    response = Mock()
+    response.raise_for_status = Mock()
+    response.json.return_value = {"choices": [{"message": {"content": "Guten Tag."}}]}
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        result = await OllamaService.generate_chat([{"role": "user", "content": "Hallo"}], "Teach A1 German")
+
+    assert result == "Guten Tag."
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["model"] == "@cf/zai-org/glm-4.7-flash"
+    assert payload["max_tokens"] == 128
+    assert payload["options"] == {"rejectIfBusy": True}
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_whisper_uses_model_specific_audio_schema(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_WHISPER_MODEL", "@cf/openai/whisper-large-v3-turbo")
+    monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
+    response = Mock()
+    response.raise_for_status = Mock()
+    response.json.return_value = {"result": {"text": "Guten Morgen"}, "success": True, "errors": []}
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        result = await OllamaService.transcribe_audio(b"abc")
+
+    assert result == "Guten Morgen"
+    client.post.assert_awaited_once_with(
+        "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/openai/whisper-large-v3-turbo",
+        headers={"Authorization": "Bearer test-only-token"},
+        json={"audio": [97, 98, 99], "task": "transcribe", "language": "de"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_embedding_uses_multilingual_model_and_query_prefix(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_EMBED_MODEL", "@cf/google/embeddinggemma-2")
+    monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
+    vector = [0.01] * 768
+    response = Mock()
+    response.raise_for_status = Mock()
+    response.json.return_value = {"data": [{"embedding": vector}]}
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        result = await OllamaService.generate_embeddings(["Wo ist der Bahnhof?"], task="query")
+
+    assert result == [vector]
+    assert client.post.await_args.kwargs["json"] == {
+        "model": "@cf/google/embeddinggemma-2",
+        "input": ["task: search result | query: Wo ist der Bahnhof?"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_quota_failure_is_not_retried_or_faked(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+    monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
+    response = Mock(status_code=429)
+    client = AsyncMock()
+    client.post.return_value = response
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        with pytest.raises(AIQuotaExceededError, match="temporarily unavailable"):
+            await OllamaService.generate_chat([{"role": "user", "content": "Hallo"}])
+    client.post.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_provider_unavailable_is_reported_without_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+    monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
+    client = AsyncMock()
+    client.post.side_effect = __import__("httpx").ConnectError("connection unavailable")
+    context = AsyncMock()
+    context.__aenter__.return_value = client
+
+    with patch("app.services.ollama_service.httpx.AsyncClient", return_value=context):
+        with pytest.raises(OllamaError, match="could not complete this request"):
+            await OllamaService.generate_chat([{"role": "user", "content": "Hallo"}])
+    client.post.assert_awaited_once()
 
 
 @pytest.mark.asyncio

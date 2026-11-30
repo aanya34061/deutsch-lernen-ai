@@ -49,10 +49,16 @@ class RetrievalService:
         current_hash = ChunkingService.compute_content_hash(raw_text)
         existing_hash = doc.get("content_hash")
         existing_status = doc.get("indexing_status")
+        expected_model = EmbeddingService.expected_model()
 
         # Skip if already indexed with identical content hash
-        if not force and existing_hash == current_hash and existing_status == "indexed":
-            chunk_count = await db.knowledge_chunks.count_documents({"material_id": str(doc["_id"]), "user_id": current_user_id()})
+        if not force and existing_hash == current_hash and existing_status == "indexed" and doc.get("embedding_model") == expected_model:
+            chunk_count = await db.knowledge_chunks.count_documents({
+                "material_id": str(doc["_id"]),
+                "user_id": current_user_id(),
+                "material_content_hash": current_hash,
+                "embedding_model": expected_model,
+            })
             if chunk_count > 0:
                 logger.info(f"Material '{doc.get('title')}' content unchanged; skipping redundant indexing.")
                 return {
@@ -90,22 +96,32 @@ class RetrievalService:
 
             # 2. Generate embeddings
             texts_to_embed = [c["text"] for c in chunks]
-            embeddings = await EmbeddingService.embed_texts(texts_to_embed)
+            embeddings, embedding_model = await EmbeddingService.embed_texts_with_model(texts_to_embed, task="document")
+            dimensions = len(embeddings[0]) if embeddings else 0
 
             now_iso = datetime.now(timezone.utc).isoformat()
             chunk_docs = []
             for i, chunk in enumerate(chunks):
                 chunk["embedding"] = embeddings[i] if i < len(embeddings) else []
+                chunk["embedding_model"] = embedding_model
+                chunk["embedding_dimensions"] = len(chunk["embedding"])
+                chunk["material_content_hash"] = current_hash
                 chunk["created_at"] = now_iso
                 chunk["user_id"] = current_user_id()
                 chunk_docs.append(chunk)
 
-            # 3. Clean up existing chunks for this material
-            await db.knowledge_chunks.delete_many({"material_id": str(doc["_id"]), "user_id": current_user_id()})
-
-            # 4. Insert new chunks
+            # Upsert this exact content/model revision. Older vectors are retained
+            # so embedding migrations never delete learner source chunks.
             if chunk_docs:
-                await db.knowledge_chunks.insert_many(chunk_docs)
+                for chunk in chunk_docs:
+                    chunk_identity = {
+                        "material_id": str(doc["_id"]),
+                        "user_id": current_user_id(),
+                        "chunk_index": chunk["chunk_index"],
+                        "content_hash": chunk["content_hash"],
+                        "embedding_model": embedding_model,
+                    }
+                    await db.knowledge_chunks.update_one(chunk_identity, {"$set": chunk}, upsert=True)
 
             # 5. Update material status
             await db.materials.update_one(
@@ -114,6 +130,8 @@ class RetrievalService:
                     "$set": {
                         "indexing_status": "indexed",
                         "chunks_count": len(chunk_docs),
+                        "embedding_model": embedding_model,
+                        "embedding_dimensions": dimensions,
                         "content_hash": current_hash,
                         "indexed_at": now_iso,
                         "indexing_error": None
@@ -199,9 +217,10 @@ class RetrievalService:
         db = get_db()
         owner_materials = await db.materials.find(
             {"user_id": current_user_id(), "is_seeded": {"$ne": True}, "indexing_status": "indexed"},
-            {"_id": 1},
+            {"_id": 1, "content_hash": 1, "embedding_model": 1},
         ).to_list(length=10000)
         owner_ids = [str(item["_id"]) for item in owner_materials]
+        materials_by_id = {str(item["_id"]): item for item in owner_materials}
         if not owner_ids:
             return []
         filter_query: Dict[str, Any] = {"material_id": {"$in": owner_ids}}
@@ -221,15 +240,34 @@ class RetrievalService:
             return []
 
         # Embed user query
-        query_vec = await EmbeddingService.embed_text(query)
+        query_vec, query_model = await EmbeddingService.embed_query(query)
+        local_query_vec = None
 
         scored_chunks = []
         for doc in candidates:
             chunk_vec = doc.get("embedding")
-            if not chunk_vec:
+            material = materials_by_id.get(str(doc.get("material_id")))
+            if not material:
                 continue
 
-            sim = EmbeddingService.cosine_similarity(query_vec, chunk_vec)
+            chunk_revision = doc.get("material_content_hash")
+            if chunk_revision:
+                if chunk_revision != material.get("content_hash") or doc.get("embedding_model") != query_model:
+                    continue
+                query_for_chunk = query_vec
+            else:
+                # Historical vectors lack model and dimension metadata. Recompute
+                # their text locally rather than comparing incompatible spaces.
+                if material.get("embedding_model") or query_model != EmbeddingService.LOCAL_MODEL_ID:
+                    continue
+                if local_query_vec is None:
+                    local_query_vec = EmbeddingService._local_hash_embed(query)
+                query_for_chunk = local_query_vec
+                chunk_vec = EmbeddingService._local_hash_embed(doc.get("text", ""))
+
+            if not chunk_vec:
+                continue
+            sim = EmbeddingService.cosine_similarity(query_for_chunk, chunk_vec)
 
             # Level preference bonus: small boost if chunk matches learner CEFR level
             if cefr_level and doc.get("cefr_level", "").upper() == cefr_level.upper():

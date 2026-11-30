@@ -2,6 +2,7 @@ import math
 import re
 import hashlib
 from typing import List, Optional
+from app.config import settings
 from app.services.ollama_service import OllamaService
 
 VECTOR_DIMENSION = 1024
@@ -14,6 +15,17 @@ GERMAN_STOPWORDS = {
 }
 
 class EmbeddingService:
+    LOCAL_MODEL_ID = "local-hash-v1"
+
+    @classmethod
+    def expected_model(cls) -> str:
+        provider = OllamaService._provider()
+        if provider in {"cloudflare-workers-ai", "openai-compatible", "hosted"} and settings.AI_EMBED_MODEL:
+            return settings.AI_EMBED_MODEL
+        if provider == "ollama" and settings.OLLAMA_BASE_URL:
+            return settings.OLLAMA_EMBED_MODEL
+        return cls.LOCAL_MODEL_ID
+
     @staticmethod
     def _local_hash_embed(text: str, dim: int = VECTOR_DIMENSION) -> List[float]:
         """
@@ -49,26 +61,35 @@ class EmbeddingService:
         return [round(x / norm, 6) for x in vec]
 
     @classmethod
-    async def embed_texts(cls, texts: List[str]) -> List[List[float]]:
-        """
-        Generate vector embeddings for a list of texts.
-        Attempts Ollama neural embedding first; falls back cleanly to local vectorizer.
-        """
+    async def embed_texts_with_model(cls, texts: List[str], task: str = "document") -> tuple[List[List[float]], str]:
+        """Return embeddings and their exact vector-space identity."""
         if not texts:
-            return []
+            return [], cls.LOCAL_MODEL_ID
 
-        # Try Ollama embeddings if running
-        ollama_embeddings = await OllamaService.generate_embeddings(texts)
-        if ollama_embeddings and len(ollama_embeddings) == len(texts):
-            return ollama_embeddings
+        remote_embeddings = await OllamaService.generate_embeddings(texts, task=task)
+        if remote_embeddings and len(remote_embeddings) == len(texts):
+            dimensions = {len(vector) for vector in remote_embeddings if isinstance(vector, list)}
+            if len(dimensions) == 1 and all(dimensions):
+                provider = OllamaService._provider()
+                model = settings.AI_EMBED_MODEL if provider in {"cloudflare-workers-ai", "openai-compatible", "hosted"} else settings.OLLAMA_EMBED_MODEL
+                return remote_embeddings, model or "remote-embedding"
 
-        # Fallback to local vectorizer
-        return [cls._local_hash_embed(t) for t in texts]
+        return [cls._local_hash_embed(t) for t in texts], cls.LOCAL_MODEL_ID
+
+    @classmethod
+    async def embed_texts(cls, texts: List[str], task: str = "document") -> List[List[float]]:
+        vectors, _ = await cls.embed_texts_with_model(texts, task=task)
+        return vectors
+
+    @classmethod
+    async def embed_query(cls, text: str) -> tuple[List[float], str]:
+        vectors, model = await cls.embed_texts_with_model([text], task="query")
+        return (vectors[0] if vectors else [0.0] * VECTOR_DIMENSION), model
 
     @classmethod
     async def embed_text(cls, text: str) -> List[float]:
         """Embed a single text string."""
-        results = await cls.embed_texts([text])
+        results = await cls.embed_texts([text], task="query")
         return results[0] if results else [0.0] * VECTOR_DIMENSION
 
     @staticmethod
@@ -76,15 +97,14 @@ class EmbeddingService:
         """Calculate cosine similarity between two float vectors."""
         if not vec_a or not vec_b:
             return 0.0
-        min_len = min(len(vec_a), len(vec_b))
-        if min_len == 0:
+        if len(vec_a) != len(vec_b) or not vec_a:
             return 0.0
 
         dot = 0.0
         norm_a = 0.0
         norm_b = 0.0
 
-        for i in range(min_len):
+        for i in range(len(vec_a)):
             a = vec_a[i]
             b = vec_b[i]
             dot += a * b

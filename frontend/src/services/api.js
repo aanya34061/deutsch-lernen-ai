@@ -31,6 +31,14 @@ export const authenticate = async (endpoint, credentials) => {
   csrfToken = result.csrf_token;
   return result;
 };
+export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
+export const startGoogleAuth = async (redirectTo = '/') =>
+  (await api.post('/auth/google/start', { redirect_to: redirectTo })).data;
+export const completeGoogleAuth = async (payload) => {
+  const result = (await api.post('/auth/google/callback', payload)).data;
+  csrfToken = result.csrf_token;
+  return result;
+};
 export const logout = async () => {
   await api.post('/auth/logout');
   csrfToken = null;
@@ -360,6 +368,16 @@ export const sendSpeakingMessage = async (sessionId, message, audioUrl = null) =
   const response = await api.post(`/practice/speaking/sessions/${sessionId}/message`, {
     message,
     audio_url: audioUrl
+  });
+  return response.data;
+};
+
+export const transcribeSpeakingAudio = async (audioBlob) => {
+  const formData = new FormData();
+  formData.append('file', audioBlob, audioBlob.name || 'speaking.webm');
+  const response = await api.post('/practice/speaking/transcribe', formData, {
+    timeout: 45000,
+    headers: { 'Content-Type': 'multipart/form-data' },
   });
   return response.data;
 };

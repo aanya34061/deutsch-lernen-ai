@@ -150,9 +150,11 @@ export default function PracticeWritingPage({ currentLevel }) {
         cefr_level: level
       });
       setEvaluation(res);
-      setSuccessMessage(res.score == null
-        ? 'Your writing was saved with basic rule-based feedback. No numeric score is available while AI is offline.'
-        : `Writing evaluated! Score: ${res.score}/100`);
+      setSuccessMessage(!res.is_ai_evaluated
+        ? 'Your writing was saved with rule-based feedback. No AI evaluation was completed.'
+        : res.score == null
+          ? 'AI feedback was completed without assigning a numeric score.'
+          : `Writing evaluated! Score: ${res.score}/100`);
 
       // Refresh previous submissions list
       try {
@@ -471,6 +473,22 @@ export default function PracticeWritingPage({ currentLevel }) {
                         </div>
                       )}
 
+                      {(evaluation.sentence_structure_mistakes?.length > 0 || evaluation.punctuation_mistakes?.length > 0) && (
+                        <div className="alert alert-info py-2 px-3 small mb-2">
+                          <strong>Structure & punctuation:</strong>
+                          <ul className="mb-0 ps-3 mt-1">
+                            {[...(evaluation.sentence_structure_mistakes || []), ...(evaluation.punctuation_mistakes || [])].map((item, i) => <li key={i}>{item}</li>)}
+                          </ul>
+                        </div>
+                      )}
+
+                      {evaluation.mistake_explanations?.length > 0 && (
+                        <div className="alert alert-light border py-2 px-3 small mb-2">
+                          <strong>Why these corrections matter:</strong>
+                          <ul className="mb-0 ps-3 mt-1">{evaluation.mistake_explanations.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                        </div>
+                      )}
+
                       {evaluation.explanation_en && (
                         <div className="p-3 bg-light rounded border small mb-2">
                           <strong>Tutor Explanation:</strong> {evaluation.explanation_en}
@@ -485,6 +503,8 @@ export default function PracticeWritingPage({ currentLevel }) {
                           <span className="fst-italic">&ldquo;{evaluation.natural_alternative_de}&rdquo;</span>
                         </div>
                       )}
+                      {evaluation.level_appropriateness && <div className="p-3 bg-light rounded border small mt-2"><strong>CEFR level:</strong> {evaluation.level_appropriateness}</div>}
+                      {evaluation.vocabulary_suggestions?.length > 0 && <div className="p-3 bg-light rounded border small mt-2"><strong className="d-block mb-1">Useful vocabulary:</strong><ul className="mb-0 ps-3">{evaluation.vocabulary_suggestions.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}
                     </div>
 
                     <div className="d-flex justify-content-between align-items-center pt-2 border-top">

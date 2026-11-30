@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getSpeakingScenarios, startSpeakingSession, sendSpeakingMessage } from '../services/api';
+import { getSpeakingScenarios, startSpeakingSession, sendSpeakingMessage, transcribeSpeakingAudio } from '../services/api';
+import { hasSpeechSynthesis, speakGerman } from '../utils/speech';
 import AlertMessage from '../components/AlertMessage';
 import LoadingState from '../components/LoadingState';
 
@@ -16,6 +17,16 @@ export default function PracticeSpeakingPage({ currentLevel }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState(null);
   const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [useWhisper, setUseWhisper] = useState(false);
+  const mediaRecorderRef = useRef(null);
+  const speechRecognitionRef = useRef(null);
+  const recordingTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (recordingTimerRef.current) window.clearTimeout(recordingTimerRef.current);
+    if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+  }, []);
 
   const loadScenarios = useCallback(async () => {
     setLoading(true);
@@ -56,21 +67,80 @@ export default function PracticeSpeakingPage({ currentLevel }) {
     finally { setWorking(false); }
   };
 
+  const startCloudflareRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError('This browser cannot record audio for transcription. Please type your German response.');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+      recorder.onerror = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaRecorderRef.current = null;
+        setRecording(false);
+        setError('Microphone recording failed. Please type your response.');
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaRecorderRef.current = null;
+        setRecording(false);
+        if (!chunks.length) { setError('No audio was recorded. Please type your response.'); return; }
+        setTranscribing(true);
+        try {
+          const result = await transcribeSpeakingAudio(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+          setText(result.transcript || '');
+          if (!result.transcript) setError('No German speech was detected. Please type your response.');
+        } catch (err) {
+          setError(errorText(err) || 'Cloudflare transcription is temporarily unavailable. Please type your response.');
+        } finally { setTranscribing(false); }
+      };
+      recorder.start();
+      setRecording(true);
+      setError(null);
+      // Short clips reduce payload size and bound Free-plan inference usage.
+      recordingTimerRef.current = window.setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, 20000);
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      setRecording(false);
+      setError('Microphone access was denied or unavailable. Please type your response.');
+    }
+  };
+
   const startRecording = () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      if (recordingTimerRef.current) window.clearTimeout(recordingTimerRef.current);
+      mediaRecorderRef.current.stop();
+      return;
+    }
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      return;
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) { setError('Speech recognition is not supported in this browser. You can still type a response.'); return; }
+    if (!Recognition || useWhisper) { startCloudflareRecording(); return; }
     const recognition = new Recognition();
+    speechRecognitionRef.current = recognition;
     recognition.lang = 'de-DE'; recognition.interimResults = false; recognition.maxAlternatives = 1;
     recognition.onresult = (event) => { const transcript = event.results?.[0]?.[0]?.transcript; if (transcript) { setText(transcript); } };
-    recognition.onerror = () => setError('Browser speech recognition failed. Please type your response.');
-    recognition.onend = () => setRecording(false);
+    recognition.onerror = () => {
+      setError('Browser speech recognition failed. Try Cloudflare Whisper or type your response.');
+      setUseWhisper(true);
+    };
+    recognition.onend = () => { speechRecognitionRef.current = null; setRecording(false); };
     try { recognition.start(); setRecording(true); setError(null); }
-    catch { setRecording(false); setError('Could not start browser speech recognition.'); }
+    catch { speechRecognitionRef.current = null; setRecording(false); setError('Browser speech recognition could not start. Try Cloudflare Whisper or type your response.'); setUseWhisper(true); }
   };
 
   if (loading) return <LoadingState message="Loading speaking scenarios..." />;
   return <div className="container-fluid p-0">
-    <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2"><div><h3 className="fw-bold mb-1">Sprechen (Speaking Practice)</h3><p className="text-muted mb-0">Choose an authored role-play prompt. Follow-up replies require your locally configured AI service.</p></div><Link to="/" className="btn btn-outline-secondary btn-sm">Dashboard</Link></div>
+    <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2"><div><h3 className="fw-bold mb-1">Sprechen (Speaking Practice)</h3><p className="text-muted mb-0">Choose a role-play prompt. AI replies require the configured Cloudflare service; German speech playback uses your browser.</p></div><Link to="/" className="btn btn-outline-secondary btn-sm">Dashboard</Link></div>
     {error && <AlertMessage type="danger" message={error} onClose={() => setError(null)} className="mb-3" />}
     <div className="card stat-card mb-3"><div className="card-body d-flex flex-column flex-md-row gap-2 align-items-md-end">
       <div className="flex-grow-1"><label className="form-label" htmlFor="speaking-scenario">Scenario</label><select id="speaking-scenario" className="form-select" value={scenarioId} onChange={(event) => { setScenarioId(event.target.value); setSessionId(null); setMessages([]); }} disabled={!scenarios.length}><option value="">{scenarios.length ? 'Choose a scenario' : 'No scenarios available'}</option>{scenarios.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.cefr_level}{item.is_seeded ? ' · Starter' : ''}</option>)}</select></div>
@@ -78,7 +148,7 @@ export default function PracticeSpeakingPage({ currentLevel }) {
     </div></div>
     {!scenarios.length ? <div className="alert alert-light border">No speaking scenarios are available for this level.</div> : null}
     <div className="card stat-card"><div className="card-body" style={{ minHeight: 300 }}>
-      {!messages.length ? <p className="text-muted">Start a session to see the scenario prompt.</p> : <div className="d-flex flex-column gap-3 mb-4">{messages.map((item, index) => <div key={index} className={`p-3 rounded border ${item.role === 'user' ? 'align-self-end bg-primary text-white' : 'align-self-start bg-light'}`} style={{ maxWidth: '85%' }}><div>{item.text_de}</div>{item.translation_en && <small className="d-block mt-2 opacity-75">{item.translation_en}</small>}{item.corrections?.note && <small className="d-block mt-2">{item.corrections.note}</small>}</div>)}</div>}
-    </div><div className="card-footer bg-white"><div className="input-group"><input className="form-control" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') sendMessage(); }} placeholder={sessionId ? 'Type your German response' : 'Start a session first'} disabled={!sessionId || working} /><button className="btn btn-outline-secondary" onClick={startRecording} disabled={!sessionId || recording || working} title="Use browser speech recognition">{recording ? 'Listening…' : 'Speak'}</button><button className="btn btn-primary" onClick={() => sendMessage()} disabled={!sessionId || !text.trim() || working}>{working ? 'Sending…' : 'Send'}</button></div><small className="text-muted d-block mt-2">Speech recognition runs in your browser where supported. Messages are sent to the app backend; AI replies depend on the configured local Ollama service.</small></div></div>
+      {!messages.length ? <p className="text-muted">Start a session to see the scenario prompt.</p> : <div className="d-flex flex-column gap-3 mb-4">{messages.map((item, index) => <div key={index} className={`p-3 rounded border ${item.role === 'user' ? 'align-self-end bg-primary text-white' : 'align-self-start bg-light'}`} style={{ maxWidth: '85%' }}><div>{item.text_de}</div>{item.role === 'assistant' && hasSpeechSynthesis() && <><button className="btn btn-sm btn-link p-0 mt-2" onClick={() => speakGerman(item.text_de)} aria-label="Play German pronunciation">🔊 Listen</button><small className="d-block text-muted">German speech synthesis from your browser</small></>}{item.translation_en && <small className="d-block mt-2 opacity-75">{item.translation_en}</small>}{item.corrections?.note && <small className="d-block mt-2">{item.corrections.note}</small>}</div>)}</div>}
+    </div><div className="card-footer bg-white"><div className="input-group"><input className="form-control" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') sendMessage(); }} placeholder={sessionId ? 'Type your German response' : 'Start a session first'} disabled={!sessionId || working || recording || transcribing} /><button className="btn btn-outline-secondary" onClick={startRecording} disabled={!sessionId || working || transcribing} title="Use browser recognition or Cloudflare Whisper fallback">{recording ? 'Stop recording' : transcribing ? 'Transcribing…' : useWhisper ? 'Use Cloudflare Whisper' : 'Speak'}</button><button className="btn btn-primary" onClick={() => sendMessage()} disabled={!sessionId || !text.trim() || working || transcribing}>{working ? 'Sending…' : 'Send'}</button></div><small className="text-muted d-block mt-2">Uses browser German speech recognition where supported. If unavailable, a recording of up to 20 seconds is sent to the backend for Cloudflare transcription. You can always type instead. Audio is not saved by this app.</small></div></div>
   </div>;
 }

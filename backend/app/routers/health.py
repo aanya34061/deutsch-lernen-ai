@@ -14,11 +14,12 @@ async def get_health():
     
     # Check Ollama status safely with short timeout
     ai_status = await OllamaService.check_status()
-    ollama_status = ai_status.get("status") if ai_status.get("provider") in {"disabled", "hosted"} else ("online" if ai_status.get("is_ready") else (
+    ollama_status = ai_status.get("status") if ai_status.get("provider") in {"disabled", "hosted", "cloudflare-workers-ai"} else ("online" if ai_status.get("is_ready") else (
         "offline" if not ai_status.get("is_running") else f"model_missing ({ai_status.get('configured_model')})"
     ))
 
-    is_overall_healthy = db_health.get("status") == "connected"
+    indexes_healthy = db_health.get("indexes", {}).get("status") == "initialized"
+    is_overall_healthy = db_health.get("status") == "connected" and indexes_healthy
 
     payload = {
         "status": "healthy" if is_overall_healthy else "degraded",
@@ -31,6 +32,7 @@ async def get_health():
             "status": ollama_status,
             "detailed_status": ai_status.get("status"),
             "is_ready": ai_status.get("is_ready"),
+            "live_verified": False if ai_status.get("provider") == "cloudflare-workers-ai" else None,
             "is_running": ai_status.get("is_running"),
             "model_available": ai_status.get("model_available"),
             **({"base_url": settings.OLLAMA_BASE_URL} if settings.APP_ENV.lower() != "production" and settings.AI_PROVIDER.lower() == "ollama" else {}),
@@ -48,6 +50,6 @@ async def get_health():
         "error_monitoring": {"provider": "sentry", "configured": bool(settings.SENTRY_DSN)},
         "version": "1.0.0"
     }
-    if settings.APP_ENV.lower() == "production" and (not is_overall_healthy or not ObjectStorage.configured()):
+    if not is_overall_healthy or (settings.APP_ENV.lower() == "production" and not ObjectStorage.configured()):
         return JSONResponse(status_code=503, content=payload)
     return payload

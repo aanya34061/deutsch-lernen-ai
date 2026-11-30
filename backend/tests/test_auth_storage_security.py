@@ -36,6 +36,16 @@ async def test_api_requires_session_and_login_logout(client):
 
 
 @pytest.mark.asyncio
+async def test_speaking_transcription_requires_authentication(client):
+    client.cookies.clear()
+    response = await client.post(
+        "/api/v1/practice/speaking/transcribe",
+        files={"file": ("sample.webm", b"not-sent-to-provider", "audio/webm")},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_invalid_and_expired_sessions_are_rejected(client):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as invalid:
         invalid.cookies.set(settings.SESSION_COOKIE_NAME, "not-a-valid-session")

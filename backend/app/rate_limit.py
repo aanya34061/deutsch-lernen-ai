@@ -11,6 +11,7 @@ from pymongo.errors import PyMongoError
 
 from app.database import get_db
 from app.config import settings
+from app.security import current_user_id
 
 logger = logging.getLogger("german_app.rate_limit")
 
@@ -22,8 +23,45 @@ LIMITS = {
 }
 
 
+class AIRequestLimitExceeded(Exception):
+    """Raised before an AI provider call when an app-level daily cap is reached."""
+
+
+async def reserve_ai_request() -> None:
+    """Reserve one provider call against shared global and per-learner UTC-day limits."""
+    user_id = current_user_id()
+    now = datetime.now(timezone.utc)
+    day_key = now.strftime("%Y-%m-%d")
+    expires_at = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=3))
+    limits = (
+        (f"{settings.MONGODB_DB_NAME}:ai-daily:global:{day_key}", min(max(1, settings.AI_MAX_GLOBAL_DAILY_REQUESTS), 120)),
+        (f"{settings.MONGODB_DB_NAME}:ai-daily:user:{user_id}:{day_key}", min(max(1, settings.AI_MAX_USER_DAILY_REQUESTS), 20)),
+    )
+    collection = get_db().request_limits
+    for bucket_id, limit in limits:
+        try:
+            bucket = await collection.find_one_and_update(
+                {"_id": bucket_id},
+                {"$inc": {"count": 1}, "$setOnInsert": {"expires_at": expires_at}},
+                upsert=True,
+                return_document=True,
+            )
+        except PyMongoError:
+            logger.error("AI usage limit storage unavailable")
+            raise
+        if int((bucket or {}).get("count", 1)) > max(1, int(limit)):
+            raise AIRequestLimitExceeded(
+                "AI is temporarily unavailable because this account has reached today's request limit."
+            )
+
+
 def category_for(path: str) -> str | None:
-    if path in {"/api/v1/auth/register", "/api/v1/auth/login"}:
+    if path in {
+        "/api/v1/auth/register",
+        "/api/v1/auth/login",
+        "/api/v1/auth/google/start",
+        "/api/v1/auth/google/callback",
+    }:
         return "auth"
     if path == "/api/v1/library/upload":
         return "upload"
@@ -38,6 +76,7 @@ def category_for(path: str) -> str | None:
     if path in {
         "/api/v1/practice/writing/evaluate",
         "/api/v1/practice/speaking/sessions",
+        "/api/v1/practice/speaking/transcribe",
     } or path.startswith("/api/v1/practice/speaking/sessions/"):
         return "ai"
     return None

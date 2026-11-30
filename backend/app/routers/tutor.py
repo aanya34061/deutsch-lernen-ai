@@ -16,6 +16,7 @@ from app.services.ollama_service import (
 from app.services.retrieval_service import RetrievalService
 from app.services.tutor_service import TutorService
 from app.services.ai_exercise_service import AiExerciseService
+from app.services.ollama_service import AIQuotaExceededError
 
 logger = logging.getLogger("german_app.routers.tutor")
 
@@ -24,10 +25,10 @@ router = APIRouter(prefix="/tutor", tags=["AI German Tutor & RAG"])
 class TutorChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000, description="Learner question or sentence")
     conversation_id: Optional[str] = Field(None, description="Optional existing conversation ID")
-    cefr_level: str = Field("A1", description="CEFR level: A1, A2, B1")
+    cefr_level: str = Field("A1", pattern="^(A1|A2|B1)$", description="CEFR level: A1, A2, B1")
     material_id: Optional[str] = Field(None, description="Optional specific Study Library material to ground in")
     lesson_id: Optional[str] = Field(None, description="Optional related curriculum lesson")
-    response_language: str = Field("english", description="Explanation language: english, german, bilingual")
+    response_language: str = Field("english", pattern="^(english|german|bilingual)$", description="Explanation language: english, german, bilingual")
 
 class TutorChatResponse(BaseModel):
     conversation_id: str
@@ -35,7 +36,7 @@ class TutorChatResponse(BaseModel):
     role: str = "assistant"
     sources: List[Dict[str, Any]] = []
     is_rag: bool = False
-    cefr_level: str = "A1"
+    cefr_level: str = Field("A1", pattern="^(A1|A2|B1)$")
     created_at: Optional[str] = None
 
 class TutorExerciseGenerateRequest(BaseModel):
@@ -88,6 +89,8 @@ async def chat_with_tutor(req: TutorChatRequest):
         )
         return TutorChatResponse(**result)
 
+    except AIQuotaExceededError as ai_err:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ai_err)) from ai_err
     except (OllamaNotRunningError, OllamaModelMissingError) as ai_err:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -192,6 +195,8 @@ async def generate_exercises(req: TutorExerciseGenerateRequest):
             cefr_level=req.cefr_level,
             count=req.count
         )
+    except AIQuotaExceededError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except RuntimeError as e:
