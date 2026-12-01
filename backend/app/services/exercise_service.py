@@ -10,10 +10,20 @@ from app.models.exercise import (
 from app.services.curriculum_service import CurriculumService, ALL_STATIC_LESSONS
 from app.database import get_db
 from app.security import current_user_id
+from app.services.subscription_service import has_active_subscription
+from fastapi import HTTPException
 
 logger = logging.getLogger("german_app.exercises")
 
 class ExerciseService:
+    @staticmethod
+    async def _require_premium_if_generated(exercise: Dict[str, Any]) -> None:
+        if exercise.get("origin") in {"ai_generated", "source_generated"} and not await has_active_subscription(current_user_id()):
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "premium_required", "message": "Material-based question bank exercises require Premium."},
+            )
+
     @staticmethod
     def _normalize_string(text: str) -> str:
         """Removes punctuation and normalizes spaces for lenient comparison."""
@@ -54,6 +64,7 @@ class ExerciseService:
         if standalone_ex:
             if "_id" in standalone_ex:
                 standalone_ex["id"] = standalone_ex.get("id") or str(standalone_ex["_id"])
+            await ExerciseService._require_premium_if_generated(standalone_ex)
             return standalone_ex
 
         return None
@@ -64,6 +75,7 @@ class ExerciseService:
         ex = await ExerciseService.get_exercise_by_id(exercise_id)
         if not ex:
             return None
+        await ExerciseService._require_premium_if_generated(ex)
         return ExerciseLearnerView(
             id=ex.get("id", exercise_id),
             lesson_id=ex.get("lesson_id"),
@@ -87,6 +99,7 @@ class ExerciseService:
         ex = await ExerciseService.get_exercise_by_id(exercise_id)
         if not ex:
             raise ValueError(f"Exercise '{exercise_id}' not found")
+        await ExerciseService._require_premium_if_generated(ex)
 
         ex_type = ex.get("type", "multiple_choice")
         correct_answer = ex.get("correct_answer")

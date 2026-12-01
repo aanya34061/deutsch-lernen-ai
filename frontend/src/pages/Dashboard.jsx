@@ -11,7 +11,7 @@ const skillLinks = [
   ['speaking', 'Sprechen', 'Speaking', '/sprechen', 'warning'],
 ];
 
-export default function Dashboard({ summary, loading, error, mongoUnavailable, onRefresh, onLevelChange }) {
+export default function Dashboard({ summary, loading, error, mongoUnavailable, onRefresh, onLevelChange, subscriptionStatus }) {
   if (loading && !summary) return <LoadingState message="Loading your German learning dashboard..." />;
   if (error && !summary) return <div className="container-fluid p-0"><AlertMessage type="danger" title="Dashboard unavailable" message={error} onRetry={onRefresh} /></div>;
   const daily = summary?.daily_stats;
@@ -34,6 +34,8 @@ export default function Dashboard({ summary, loading, error, mongoUnavailable, o
           <LevelSelector currentLevel={summary?.current_level || 'A1'} onLevelChange={onLevelChange} />
         </div>
       </div>
+
+      <SubscriptionCard status={subscriptionStatus} />
 
       <div className="row g-3 mb-4">
         <Metric label="Lessons completed" value={summary?.completed_lessons_count ?? 0} icon="bi-journal-check" />
@@ -76,6 +78,23 @@ export default function Dashboard({ summary, loading, error, mongoUnavailable, o
         </div>
       </section>
     </div>
+  );
+}
+
+function SubscriptionCard({ status }) {
+  if (!status) return null;
+  const active = status.is_active;
+  const expired = status.status === 'expired';
+  return (
+    <section className="card mb-4">
+      <div className="card-body d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+          <h2 className="h5 fw-bold mb-1">{active ? 'Premium Active' : expired ? 'Premium Expired' : 'Free Plan'}</h2>
+          <p className="text-muted small mb-0">{active ? `Access through ${new Date(status.expires_at).toLocaleDateString()} (${status.days_remaining} days remaining).` : expired ? 'Your saved notes and learning progress remain available. Renew to unlock Premium features.' : 'AI Tutor, My Notes, and Question Bank are available with Premium.'}</p>
+        </div>
+        <Link className="btn btn-primary flex-shrink-0" to={active ? '/subscription/status' : '/subscription'}>{active ? 'Manage Subscription' : expired ? 'Renew Premium' : 'Upgrade to Premium'}</Link>
+      </div>
+    </section>
   );
 }
 

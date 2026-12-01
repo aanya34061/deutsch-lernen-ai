@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from app.config import settings
@@ -37,6 +38,17 @@ REQUIRED_INDEXES = (
     IndexDefinition("oauth_states.state_hash_unique", "oauth_states", "state_hash", {"unique": True}),
     IndexDefinition("oauth_states.expires_at_ttl", "oauth_states", "expires_at", {"expireAfterSeconds": 0}),
     IndexDefinition("request_limits.expires_at_ttl", "request_limits", "expires_at", {"expireAfterSeconds": 0}),
+    IndexDefinition("subscriptions.user_id_created_at", "subscriptions", [("user_id", 1), ("created_at", -1)]),
+    IndexDefinition("subscription_access.expires_at", "subscription_access", "expires_at"),
+    IndexDefinition("price_quotes.expires_at_ttl", "price_quotes", "expires_at", {"expireAfterSeconds": 0}),
+    IndexDefinition("price_quotes.user_id_created_at", "price_quotes", [("user_id", 1), ("created_at", -1)]),
+    IndexDefinition("payments.provider_order_unique", "payments", [("provider", 1), ("provider_order_id", 1)], {"unique": True, "partialFilterExpression": {"provider_order_id": {"$type": "string"}}}),
+    IndexDefinition("payments.provider_payment_unique", "payments", [("provider", 1), ("provider_payment_id", 1)], {"unique": True, "partialFilterExpression": {"provider_payment_id": {"$type": "string"}}}),
+    IndexDefinition("payments.user_id_created_at", "payments", [("user_id", 1), ("created_at", -1)]),
+    IndexDefinition("webhook_events.provider_event_unique", "webhook_events", [("provider", 1), ("event_id", 1)], {"unique": True}),
+    IndexDefinition("webhook_events.processing_status_received_at", "webhook_events", [("processing_status", 1), ("received_at", -1)]),
+    IndexDefinition("provider_refunds.provider_payment_unique", "provider_refunds", [("provider", 1), ("provider_payment_id", 1)], {"unique": True}),
+    IndexDefinition("subscription_audit.user_id_created_at", "subscription_audit", [("user_id", 1), ("created_at", -1)]),
     IndexDefinition("users.username_unique", "users", "username", {"unique": True}),
     IndexDefinition("materials.cefr_level_topic", "materials", [("cefr_level", 1), ("topic", 1)]),
     IndexDefinition("materials.status", "materials", "status"),
@@ -66,6 +78,13 @@ REQUIRED_INDEXES = (
     IndexDefinition("writing_drafts.prompt_id_user_id", "writing_drafts", [("prompt_id", 1), ("user_id", 1)]),
     IndexDefinition("writing_submissions.user_id_timestamp", "writing_submissions", [("user_id", 1), ("timestamp", -1)]),
     IndexDefinition("speaking_sessions.user_id_updated_at", "speaking_sessions", [("user_id", 1), ("updated_at", -1)]),
+    IndexDefinition("goethe_mock_tests.test_id_unique", "goethe_mock_tests", "test_id", {"unique": True}),
+    IndexDefinition("goethe_mock_tests.level_number_unique", "goethe_mock_tests", [ ("level", 1), ("test_number", 1) ], {"unique": True}),
+    IndexDefinition("goethe_mock_tests.status_level_number", "goethe_mock_tests", [("status", 1), ("level", 1), ("test_number", 1)]),
+    IndexDefinition("goethe_mock_attempts.user_level_status", "goethe_mock_attempts", [("user_id", 1), ("level", 1), ("status", 1)]),
+    IndexDefinition("goethe_mock_attempts.one_in_progress_per_level", "goethe_mock_attempts", [("user_id", 1), ("level", 1)], {"unique": True, "partialFilterExpression": {"status": "in_progress"}}),
+    IndexDefinition("goethe_mock_attempts.user_submitted_at", "goethe_mock_attempts", [("user_id", 1), ("submitted_at", -1)]),
+    IndexDefinition("goethe_mock_attempts.test_submitted_at", "goethe_mock_attempts", [("mock_test_id", 1), ("submitted_at", -1)]),
 )
 
 
@@ -103,6 +122,7 @@ async def connect_to_mongo():
         await mark_interrupted_material_processing()
         await seed_initial_data_if_empty()
         await seed_practice_data_if_empty()
+        await seed_goethe_mock_tests()
     except Exception as e:
         db_instance.client = None
         db_instance.db = None
@@ -326,3 +346,23 @@ async def seed_practice_data_if_empty():
 
     except Exception as e:
         logger.error(f"Error seeding practice data: {e}")
+
+
+async def seed_goethe_mock_tests():
+    """Insert original starter tests once; never overwrite admin-edited content."""
+    try:
+        from app.data.goethe_mock_tests import get_initial_goethe_tests
+
+        tests = get_initial_goethe_tests()
+        now = datetime.now(timezone.utc)
+        collection = get_db().goethe_mock_tests
+        for test in tests:
+            test["created_at"] = now
+            test["updated_at"] = now
+            test["published_at"] = now
+            await collection.update_one(
+                {"test_id": test["test_id"]}, {"$setOnInsert": test}, upsert=True
+            )
+        logger.info("Goethe practice content ready (%s original tests).", len(tests))
+    except Exception as exc:
+        logger.exception("Could not seed Goethe mock tests (%s).", type(exc).__name__)

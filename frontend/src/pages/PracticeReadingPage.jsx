@@ -4,6 +4,7 @@ import Card from '../components/Card';
 import LoadingState from '../components/LoadingState';
 import AlertMessage from '../components/AlertMessage';
 import { getReadingExercises, getReadingExercise, submitReadingAnswers, createVocabulary } from '../services/api';
+import { stopSpeech } from '../utils/speech';
 
 export default function PracticeReadingPage({ currentLevel }) {
   const [level, setLevel] = useState(currentLevel || 'A1');
@@ -61,9 +62,9 @@ export default function PracticeReadingPage({ currentLevel }) {
     setResult(null);
     setShowTranslation(false);
     setSelectedWord(null);
-    stopSpeech();
 
     try {
+      stopSpeech();
       const data = await getReadingExercise(id);
       setCurrentExercise(data);
     } catch (err) {

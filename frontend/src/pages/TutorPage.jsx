@@ -887,7 +887,7 @@ export default function TutorPage({ currentLevel }) {
                 <div className="p-3 bg-light rounded border small text-muted">
                   <i className="bi bi-shield-lock-fill text-success me-1"></i>
                   <strong>AI provider:</strong> {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Requests are sent from the backend to Cloudflare Workers AI. Do not enter private information into AI prompts.' : 'Inference runs locally on your machine.'}
-                  No subscription, API keys, or paid services are required.
+                  No paid AI API is required. Access to the in-app AI Tutor requires Premium.
                 </div>
               </div>
               <div className="modal-footer">

@@ -69,6 +69,17 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = ""
     SESSION_COOKIE_NAME: str = "deutsch_session"
     SESSION_TTL_DAYS: int = 14
+    ADMIN_USERNAMES: str = ""
+
+    # One-time Premium payments. Leave unset to keep checkout disabled.
+    RAZORPAY_KEY_ID: Optional[str] = None
+    RAZORPAY_KEY_SECRET: Optional[str] = None
+    RAZORPAY_WEBHOOK_SECRET: Optional[str] = None
+    PAYPAL_CLIENT_ID: Optional[str] = None
+    PAYPAL_CLIENT_SECRET: Optional[str] = None
+    PAYPAL_WEBHOOK_ID: Optional[str] = None
+    PAYPAL_MODE: str = "sandbox"
+    FRONTEND_BASE_URL: Optional[str] = None
 
     # Google OAuth 2.0 / OpenID Connect
     GOOGLE_CLIENT_ID: Optional[str] = None
@@ -95,6 +106,10 @@ class Settings(BaseSettings):
         if self.GOOGLE_REDIRECT_URI and self.GOOGLE_REDIRECT_URI.strip():
             uris.append(self.GOOGLE_REDIRECT_URI.strip())
         return uris
+
+    @property
+    def admin_username_list(self) -> list[str]:
+        return [username.strip().lower() for username in self.ADMIN_USERNAMES.split(",") if username.strip()]
 
 settings = Settings()
 if settings.APP_ENV.lower() == "production":

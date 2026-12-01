@@ -56,15 +56,16 @@ def _token_hash(token: str) -> str:
 
 
 def public_account(account: dict) -> dict:
+    username = account["username"]
     return {
         "id": str(account["_id"]),
-        "username": account["username"],
-        "name": account.get("name") or account["username"],
+        "username": username,
+        "name": account.get("name") or username,
         "email": account.get("email"),
         "email_verified": bool(account.get("email_verified", False)),
         "picture": account.get("picture"),
         "auth_provider": account.get("auth_provider", "local"),
-        "role": account.get("role", "learner"),
+        "role": "admin" if username.lower() in settings.admin_username_list else account.get("role", "learner"),
         "current_level": account.get("current_level", "A1"),
         "target_level": account.get("target_level", "B1"),
     }
@@ -79,6 +80,8 @@ async def authenticate_request(request: Request) -> tuple[Optional[dict], Option
         "/api/v1/auth/google/config",
         "/api/v1/auth/google/start",
         "/api/v1/auth/google/callback",
+        "/api/v1/subscription/webhooks/razorpay",
+        "/api/v1/subscription/webhooks/paypal",
     }:
         return None, None, None
 

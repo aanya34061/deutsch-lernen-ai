@@ -19,7 +19,17 @@ import TutorPage from './pages/TutorPage';
 import ProgressPage from './pages/ProgressPage';
 import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
-import { getHealth, getDashboardSummary, updateLearnerLevel, getCurrentUser, refreshCsrfToken, logout } from './services/api';
+import AdminPage from './pages/AdminPage';
+import AdminSubscriptionsPage from './pages/AdminSubscriptionsPage';
+import SubscriptionPage from './pages/SubscriptionPage';
+import PaymentResultPage from './pages/PaymentResultPage';
+import SubscriptionStatusPage from './pages/SubscriptionStatusPage';
+import GoetheExamPage from './pages/GoetheExamPage';
+import GoetheAttemptPage from './pages/GoetheAttemptPage';
+import GoetheResultPage from './pages/GoetheResultPage';
+import AdminGoethePage from './pages/AdminGoethePage';
+import PremiumFeatureLock from './components/PremiumFeatureLock';
+import { getHealth, getDashboardSummary, updateLearnerLevel, getCurrentUser, refreshCsrfToken, logout, trackPageView, getSubscriptionStatus } from './services/api';
 
 export default function App() {
   const location = useLocation();
@@ -33,6 +43,7 @@ export default function App() {
   const [mongoUnavailable, setMongoUnavailable] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(undefined);
+  const [subscriptionStatus, setSubscriptionStatus] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -83,6 +94,15 @@ export default function App() {
   }, [fetchData, currentUser]);
 
   useEffect(() => {
+    if (!currentUser) { setSubscriptionStatus(null); return; }
+    getSubscriptionStatus().then(setSubscriptionStatus).catch(() => setSubscriptionStatus({ is_active: false, status: 'free' }));
+  }, [currentUser, location.pathname]);
+
+  useEffect(() => {
+    if (currentUser) trackPageView(location.pathname).catch(() => {});
+  }, [location.pathname, currentUser]);
+
+  useEffect(() => {
     const isOnSummaryPage = ['/', '/progress'].includes(location.pathname);
     const routeChanged = previousPath.current !== location.pathname;
     previousPath.current = location.pathname;
@@ -126,6 +146,8 @@ export default function App() {
       <Sidebar
         currentLevel={currentLevel}
         isOpen={mobileSidebarOpen}
+        currentUser={currentUser}
+        subscriptionStatus={subscriptionStatus}
         onClose={() => setMobileSidebarOpen(false)}
       />
       <div className="main-content">
@@ -140,6 +162,18 @@ export default function App() {
         />
         <main className="content-body">
           <Routes>
+            <Route path="/subscription" element={<SubscriptionPage />} />
+            <Route path="/checkout" element={<SubscriptionPage checkoutMode />} />
+            <Route path="/subscription/status" element={<SubscriptionStatusPage />} />
+            <Route path="/payment/success" element={<PaymentResultPage state="success" />} />
+            <Route path="/payment/failed" element={<PaymentResultPage state="failed" />} />
+            <Route path="/payment/pending" element={<PaymentResultPage state="pending" />} />
+            <Route path="/admin" element={currentUser.role === 'admin' ? <AdminPage /> : <Navigate to="/" replace />} />
+            <Route path="/admin/subscriptions" element={currentUser.role === 'admin' ? <AdminSubscriptionsPage /> : <Navigate to="/" replace />} />
+            <Route path="/admin/goethe" element={currentUser.role === 'admin' ? <AdminGoethePage /> : <Navigate to="/" replace />} />
+            <Route path="/goethe-exam" element={<GoetheExamPage subscriptionStatus={subscriptionStatus} />} />
+            <Route path="/goethe-exam/test/:testId" element={<GoetheAttemptPage />} />
+            <Route path="/goethe-exam/result/:attemptId" element={<GoetheResultPage />} />
             {/* 1. Dashboard */}
             <Route
               path="/"
@@ -151,6 +185,7 @@ export default function App() {
                   mongoUnavailable={mongoUnavailable}
                   onRefresh={fetchData}
                   onLevelChange={handleLevelChange}
+                  subscriptionStatus={subscriptionStatus}
                 />
               }
             />
@@ -160,8 +195,8 @@ export default function App() {
               path="/library"
               element={<LibraryPage currentLevel={currentLevel} summary={summary} onRefreshDashboard={fetchData} />}
             />
-            <Route path="/notes" element={<NotesPage />} />
-            <Route path="/question-bank" element={<QuestionBankPage />} />
+            <Route path="/notes" element={subscriptionStatus === null ? <div className="p-4 text-muted">Checking Premium access…</div> : subscriptionStatus.is_active ? <NotesPage /> : <PremiumFeatureLock feature="notes" subscriptionStatus={subscriptionStatus} />} />
+            <Route path="/question-bank" element={subscriptionStatus === null ? <div className="p-4 text-muted">Checking Premium access…</div> : subscriptionStatus.is_active ? <QuestionBankPage /> : <PremiumFeatureLock feature="questions" subscriptionStatus={subscriptionStatus} />} />
 
             {/* 3. Curriculum & Lessons (Phase 3) */}
             <Route
@@ -228,7 +263,7 @@ export default function App() {
             {/* 8. AI Tutor */}
             <Route
               path="/tutor"
-              element={<TutorPage currentLevel={currentLevel} healthStatus={healthStatus} />}
+              element={subscriptionStatus === null ? <div className="p-4 text-muted">Checking Premium access…</div> : subscriptionStatus.is_active ? <TutorPage currentLevel={currentLevel} healthStatus={healthStatus} /> : <PremiumFeatureLock feature="tutor" subscriptionStatus={subscriptionStatus} />}
             />
 
             {/* 9. Progress */}

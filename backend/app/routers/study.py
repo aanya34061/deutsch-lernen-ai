@@ -1,11 +1,12 @@
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services.study_service import StudyService
+from app.services.subscription_service import require_active_subscription
 
-router = APIRouter(prefix="/study", tags=["Personal Notes & Question Bank"])
+router = APIRouter(prefix="/study", tags=["Personal Notes & Question Bank"], dependencies=[Depends(require_active_subscription)])
 
 
 class NotesUpdate(BaseModel):

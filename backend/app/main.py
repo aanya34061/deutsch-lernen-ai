@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 from app.config import settings
 from app.database import connect_to_mongo, close_mongo_connection
-from app.routers import auth, health, dashboard, levels, library, lessons, exercises, vocabulary, tutor, practice, study
+from app.routers import auth, health, dashboard, levels, library, lessons, exercises, vocabulary, tutor, practice, study, admin, subscription, goethe
 from app.security import authenticate_request, normalize_origin, reset_request_user, resolve_request_origin
 from app.services.storage_service import ObjectStorage
 from app.rate_limit import enforce_request_limit
@@ -129,6 +129,10 @@ app.include_router(vocabulary.router, prefix=API_V1_PREFIX)
 app.include_router(tutor.router, prefix=API_V1_PREFIX)
 app.include_router(practice.router, prefix=API_V1_PREFIX)
 app.include_router(study.router, prefix=API_V1_PREFIX)
+app.include_router(admin.router, prefix=API_V1_PREFIX)
+app.include_router(subscription.router, prefix=API_V1_PREFIX)
+app.include_router(goethe.router, prefix=API_V1_PREFIX)
+app.include_router(goethe.admin_router, prefix=API_V1_PREFIX)
 
 @app.get("/")
 async def root():

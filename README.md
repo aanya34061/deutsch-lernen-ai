@@ -198,6 +198,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 - Vocabulary Endpoint: `http://localhost:8000/api/v1/vocabulary`
 - Library Endpoint: `http://localhost:8000/api/v1/library`
 
+### Admin Dashboard
+
+Set `ADMIN_USERNAMES` in the backend environment to a comma-separated list of registered usernames (for example, `ADMIN_USERNAMES=owner`). Only those accounts can open `/admin` and its Subscription Management workspace at `/admin/subscriptions`. Keep this setting server-side. Page visits and successful tutor chat requests are recorded from the release that enables those metrics; older activity is not backfilled. Subscription revenue appears separately by transaction currency after verified payments. Razorpay and PayPal sandbox credentials and webhook setup are required to exercise checkout; see [PAYMENT_GATEWAY_SETUP.md](PAYMENT_GATEWAY_SETUP.md), [SUBSCRIPTION_SYSTEM.md](SUBSCRIPTION_SYSTEM.md), and [ADMIN_SUBSCRIPTION_GUIDE.md](ADMIN_SUBSCRIPTION_GUIDE.md).
+
+The Goethe-format exam practice area is available at `/goethe-exam`; admins can review and publish mock tests at `/admin/goethe`. See [GOETHE_EXAM_SYSTEM.md](GOETHE_EXAM_SYSTEM.md) for the exam format, seed test IDs, attempt limits, scoring, and AI review workflow.
+
 ### 5. Start Frontend
 
 ```bash

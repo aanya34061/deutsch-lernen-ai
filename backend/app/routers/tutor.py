@@ -1,6 +1,6 @@
 import logging
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 
@@ -17,10 +17,11 @@ from app.services.retrieval_service import RetrievalService
 from app.services.tutor_service import TutorService
 from app.services.ai_exercise_service import AiExerciseService
 from app.services.ollama_service import AIQuotaExceededError
+from app.services.subscription_service import require_active_subscription
 
 logger = logging.getLogger("german_app.routers.tutor")
 
-router = APIRouter(prefix="/tutor", tags=["AI German Tutor & RAG"])
+router = APIRouter(prefix="/tutor", tags=["AI German Tutor & RAG"], dependencies=[Depends(require_active_subscription)])
 
 class TutorChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000, description="Learner question or sentence")

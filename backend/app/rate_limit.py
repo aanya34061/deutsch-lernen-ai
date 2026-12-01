@@ -20,6 +20,8 @@ LIMITS = {
     "auth": (10, 60),
     "upload": (8, 60),
     "ai": (12, 60),
+    "payment": (10, 60),
+    "webhook": (120, 60),
 }
 
 
@@ -56,6 +58,17 @@ async def reserve_ai_request() -> None:
 
 
 def category_for(path: str) -> str | None:
+    if path in {
+        "/api/v1/subscription/webhooks/razorpay",
+        "/api/v1/subscription/webhooks/paypal",
+    }:
+        return "webhook"
+    if path in {
+        "/api/v1/subscription/orders",
+        "/api/v1/subscription/razorpay/verify",
+        "/api/v1/subscription/paypal/capture",
+    }:
+        return "payment"
     if path in {
         "/api/v1/auth/register",
         "/api/v1/auth/login",

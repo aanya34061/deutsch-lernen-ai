@@ -1,5 +1,6 @@
 import pytest
 import uuid
+from datetime import datetime, timedelta, timezone
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.database import connect_to_mongo, close_mongo_connection, db_instance
@@ -40,3 +41,16 @@ async def client():
         ac.username = credentials["username"]
         ac.password = credentials["password"]
         yield ac
+
+@pytest.fixture
+async def premium_client(client):
+    """Client with an active entitlement for tests of premium-only APIs."""
+    from app.database import get_db
+
+    await get_db().subscription_access.insert_one({
+        "_id": client.user_id,
+        "active": True,
+        "revoked": False,
+        "expires_at": datetime.now(timezone.utc) + timedelta(days=30),
+    })
+    return client

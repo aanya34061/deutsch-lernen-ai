@@ -1,15 +1,17 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 
-export default function Sidebar({ currentLevel, isOpen, onClose }) {
+export default function Sidebar({ currentLevel, isOpen, onClose, currentUser, subscriptionStatus }) {
+  const isPremium = subscriptionStatus?.is_active;
   const mainNav = [
     { label: 'Dashboard', path: '/', icon: 'bi-grid-fill' },
     { label: 'Lessons', path: '/lessons', icon: 'bi-journal-bookmark-fill', badge: 'A1-B1' },
     { label: 'Vocabulary', path: '/vocabulary', icon: 'bi-translate' },
     { label: 'My Library', path: '/library', icon: 'bi-folder2-open' },
-    { label: 'My Notes', path: '/notes', icon: 'bi-journal-text' },
-    { label: 'Question Bank', path: '/question-bank', icon: 'bi-patch-question' },
+    { label: 'My Notes', path: '/notes', icon: 'bi-journal-text', premium: true },
+    { label: 'Question Bank', path: '/question-bank', icon: 'bi-patch-question', premium: true },
     { label: 'German Levels', path: '/levels', icon: 'bi-bar-chart-steps', badge: 'A1-C2' },
+    { label: 'Goethe Exam Preparation', path: '/goethe-exam', icon: 'bi-patch-check', badge: 'A1-B1' },
   ];
 
   const skillNav = [
@@ -17,13 +19,19 @@ export default function Sidebar({ currentLevel, isOpen, onClose }) {
     { label: 'Hören (Listening)', path: '/hoeren', icon: 'bi-headphones', badge: 'Skill 2' },
     { label: 'Schreiben (Writing)', path: '/schreiben', icon: 'bi-pencil-square', badge: 'Skill 3' },
     { label: 'Sprechen (Speaking)', path: '/sprechen', icon: 'bi-mic-fill', badge: 'Skill 4' },
-    { label: 'AI Tutor', path: '/tutor', icon: 'bi-robot', badge: 'RAG AI' },
+    { label: 'AI Tutor', path: '/tutor', icon: 'bi-robot', badge: 'RAG AI', premium: true },
   ];
 
   const systemNav = [
+    { label: 'Premium Access', path: '/subscription', icon: 'bi-gem' },
     { label: 'Progress', path: '/progress', icon: 'bi-graph-up-arrow' },
     { label: 'Settings', path: '/settings', icon: 'bi-gear-fill' },
   ];
+  if (currentUser?.role === 'admin') {
+    systemNav.unshift({ label: 'Goethe Mock Test Management', path: '/admin/goethe', icon: 'bi-journal-check' });
+    systemNav.unshift({ label: 'Subscription Management', path: '/admin/subscriptions', icon: 'bi-credit-card-2-front-fill' });
+    systemNav.unshift({ label: 'Admin panel', path: '/admin', icon: 'bi-shield-lock-fill' });
+  }
 
   const handleLinkClick = () => {
     if (onClose) onClose();
@@ -83,6 +91,7 @@ export default function Sidebar({ currentLevel, isOpen, onClose }) {
                   {item.badge}
                 </span>
               )}
+              {item.premium && <i className={`bi ${isPremium ? 'bi-patch-check-fill text-warning' : 'bi-lock-fill text-muted'}`} title={isPremium ? 'Premium active' : 'Premium feature'} />}
             </NavLink>
           ))}
         </div>
@@ -106,6 +115,7 @@ export default function Sidebar({ currentLevel, isOpen, onClose }) {
                   {item.badge}
                 </span>
               )}
+              {item.premium && <i className={`bi ${isPremium ? 'bi-patch-check-fill text-warning' : 'bi-lock-fill text-muted'}`} title={isPremium ? 'Premium active' : 'Premium feature'} />}
             </NavLink>
           ))}
         </div>

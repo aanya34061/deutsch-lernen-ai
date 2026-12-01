@@ -281,6 +281,17 @@ class TutorService:
             logger.error(f"AI generation failed: {ai_err}")
             raise
 
+        try:
+            await db.admin_ai_usage.insert_one({
+                "user_id": current_user_id(),
+                "operation": "tutor_chat",
+                "provider": settings.AI_PROVIDER,
+                "model": settings.OLLAMA_MODEL if settings.AI_PROVIDER == "ollama" else settings.AI_MODEL,
+                "created_at": datetime.now(timezone.utc),
+            })
+        except Exception as analytics_error:
+            logger.warning("Could not record AI usage analytics (%s).", type(analytics_error).__name__)
+
         source_location_reply = cls._source_location_answer(clean_msg, retrieved_chunks if is_rag else [])
         if source_location_reply:
             assistant_reply = source_location_reply

@@ -44,6 +44,17 @@ export const logout = async () => {
   csrfToken = null;
 };
 
+export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
+export const startGoogleAuth = async (redirectTo = '/') => {
+  const redirectUri = `${window.location.origin}/auth/google/callback`;
+  return (await api.post('/auth/google/start', { redirect_to: redirectTo, redirect_uri: redirectUri })).data;
+};
+export const completeGoogleAuth = async ({ code, state, error }) => {
+  const result = (await api.post('/auth/google/callback', { code, state, error })).data;
+  csrfToken = result.csrf_token;
+  return result;
+};
+
 export const getHealth = async () => {
   const response = await api.get('/health');
   return response.data;
@@ -63,6 +74,41 @@ export const getDashboardSummary = async () => {
   const response = await api.get('/dashboard');
   return response.data;
 };
+
+export const trackPageView = async (path) => (await api.post('/admin/page-view', { path })).data;
+export const getAdminOverview = async (days = 30) => (await api.get('/admin/overview', { params: { days } })).data;
+export const getSubscriptionPricing = async (country_code) => (await api.get('/subscription/pricing', { params: { country_code } })).data;
+export const getSubscriptionStatus = async () => (await api.get('/subscription/status')).data;
+export const createSubscriptionOrder = async (country_code, quote_id) => (await api.post('/subscription/orders', { country_code, quote_id })).data;
+export const verifyRazorpayPayment = async (payload) => (await api.post('/subscription/razorpay/verify', payload)).data;
+export const capturePayPalOrder = async (order_id) => (await api.post('/subscription/paypal/capture', { order_id }, { timeout: 30000 })).data;
+export const getOwnPayment = async (paymentId) => (await api.get(`/subscription/payments/${paymentId}`)).data;
+export const cancelOwnPayment = async (paymentId) => (await api.post(`/subscription/payments/${paymentId}/cancel`)).data;
+export const getAdminSubscriptionOverview = async () => (await api.get('/subscription/admin/overview')).data;
+export const getAdminSubscribers = async (params = {}) => (await api.get('/subscription/admin/subscribers', { params })).data;
+export const getAdminSubscriber = async (userId) => (await api.get(`/subscription/admin/subscribers/${userId}`)).data;
+export const getAdminPayments = async (params = {}) => (await api.get('/subscription/admin/payments', { params })).data;
+export const getAdminSubscriptionReports = async (days = 90) => (await api.get('/subscription/admin/reports', { params: { days } })).data;
+export const grantAdminSubscription = async (userId, payload) => (await api.post(`/subscription/admin/subscribers/${userId}/grant`, payload)).data;
+export const extendAdminSubscription = async (userId, payload) => (await api.post(`/subscription/admin/subscribers/${userId}/extend`, payload)).data;
+export const revokeAdminSubscription = async (userId, payload) => (await api.post(`/subscription/admin/subscribers/${userId}/revoke`, payload)).data;
+
+// Goethe-format exam preparation
+export const getGoetheLevels = async () => (await api.get('/goethe/levels')).data;
+export const getGoetheTests = async (level) => (await api.get('/goethe/tests', { params: level ? { level } : {} })).data;
+export const getGoetheTest = async (testId) => (await api.get(`/goethe/tests/${testId}`)).data;
+export const startGoetheAttempt = async (testId) => (await api.post(`/goethe/tests/${testId}/start`)).data;
+export const getGoetheAttempt = async (attemptId) => (await api.get(`/goethe/attempts/${attemptId}`)).data;
+export const saveGoetheAttempt = async (attemptId, answers) => (await api.put(`/goethe/attempts/${attemptId}/save`, { answers })).data;
+export const submitGoetheAttempt = async (attemptId, answers) => (await api.post(`/goethe/attempts/${attemptId}/submit`, { answers }, { timeout: 130000 })).data;
+export const getGoetheResult = async (attemptId) => (await api.get(`/goethe/attempts/${attemptId}/result`, { timeout: 130000 })).data;
+export const getGoetheProgress = async () => (await api.get('/goethe/progress')).data;
+export const getAdminGoetheTests = async (params = {}) => (await api.get('/admin/goethe/tests', { params })).data;
+export const getAdminGoetheOverview = async () => (await api.get('/admin/goethe/overview')).data;
+export const generateAdminGoetheTest = async (level, theme) => (await api.post('/admin/goethe/tests/generate', null, { params: { level, theme } , timeout: 130000 })).data;
+export const updateAdminGoetheTest = async (testId, payload) => (await api.patch(`/admin/goethe/tests/${testId}`, payload)).data;
+export const publishAdminGoetheTest = async (testId) => (await api.post(`/admin/goethe/tests/${testId}/publish`)).data;
+export const archiveAdminGoetheTest = async (testId) => (await api.post(`/admin/goethe/tests/${testId}/archive`)).data;
 
 export const updateLearnerLevel = async (cefr_level) => {
   const response = await api.post('/dashboard/level', { cefr_level });

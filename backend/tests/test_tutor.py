@@ -285,15 +285,19 @@ async def test_content_hash_prevents_duplicate_embedding():
     insert_res = await db.materials.insert_one(mat_doc)
     mat_id = str(insert_res.inserted_id)
 
-    # First indexing
-    res1 = await RetrievalService.index_material(mat_id)
-    assert res1["status"] == "indexed"
-    assert res1.get("skipped") is not True
+    # Keep this content-hash regression independent of whether a local Ollama
+    # embedding model happens to be installed on the test machine.
+    with patch.object(EmbeddingService, "expected_model", return_value="test-embedding-model"), \
+            patch.object(EmbeddingService, "embed_texts_with_model", new=AsyncMock(return_value=([[0.1, 0.2]], "test-embedding-model"))):
+        # First indexing
+        res1 = await RetrievalService.index_material(mat_id)
+        assert res1["status"] == "indexed"
+        assert res1.get("skipped") is not True
 
-    # Second indexing without force should skip
-    res2 = await RetrievalService.index_material(mat_id, force=False)
-    assert res2["status"] == "indexed"
-    assert res2.get("skipped") is True
+        # Second indexing without force should skip
+        res2 = await RetrievalService.index_material(mat_id, force=False)
+        assert res2["status"] == "indexed"
+        assert res2.get("skipped") is True
 
     # Cleanup
     await db.materials.delete_one({"_id": insert_res.inserted_id})
@@ -381,9 +385,9 @@ async def test_deleted_material_cleans_up_chunks(client):
     assert chunk_count_after == 0
 
 @pytest.mark.asyncio
-async def test_tutor_status_endpoint(client):
+async def test_tutor_status_endpoint(premium_client):
     """Verify /api/v1/tutor/status reports connection status without failing when Ollama is offline."""
-    res = await client.get("/api/v1/tutor/status")
+    res = await premium_client.get("/api/v1/tutor/status")
     assert res.status_code == 200
     data = res.json()
     assert "status" in data
@@ -393,19 +397,19 @@ async def test_tutor_status_endpoint(client):
     assert "total_chunks" in data["indexing"]
 
 @pytest.mark.asyncio
-async def test_tutor_status_hides_unexpected_exception_details(client, monkeypatch):
+async def test_tutor_status_hides_unexpected_exception_details(premium_client, monkeypatch):
     async def fail_status():
         raise RuntimeError("sensitive internal connection detail")
 
     monkeypatch.setattr(OllamaService, "check_status", fail_status)
-    response = await client.get("/api/v1/tutor/status")
+    response = await premium_client.get("/api/v1/tutor/status")
     assert response.status_code == 200
     body = response.json()
     assert body["message"] == "Tutor status is temporarily unavailable."
     assert "sensitive internal connection detail" not in response.text
 
 @pytest.mark.asyncio
-async def test_tutor_chat_when_ollama_unavailable(client, monkeypatch):
+async def test_tutor_chat_when_ollama_unavailable(premium_client, monkeypatch):
     """Verify clear 503 error with setup message when Ollama is not running."""
     monkeypatch.setattr(settings, "AI_PROVIDER", "ollama")
     monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://test-ollama")
@@ -419,7 +423,7 @@ async def test_tutor_chat_when_ollama_unavailable(client, monkeypatch):
             "setup_instructions": "Start Ollama via 'ollama serve'"
         })
     ):
-        res = await client.post("/api/v1/tutor/chat", json={
+        res = await premium_client.post("/api/v1/tutor/chat", json={
             "message": "Explain the difference between nicht and kein.",
             "cefr_level": "A1"
         })
@@ -428,7 +432,7 @@ async def test_tutor_chat_when_ollama_unavailable(client, monkeypatch):
         assert "Ollama is not running" in data["detail"]
 
 @pytest.mark.asyncio
-async def test_tutor_chat_when_model_missing(client, monkeypatch):
+async def test_tutor_chat_when_model_missing(premium_client, monkeypatch):
     """Verify clear 503 error with pull instructions when model is not installed."""
     monkeypatch.setattr(settings, "AI_PROVIDER", "ollama")
     monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://test-ollama")
@@ -443,7 +447,7 @@ async def test_tutor_chat_when_model_missing(client, monkeypatch):
             "setup_instructions": f"Run 'ollama pull {settings.OLLAMA_MODEL}'"
         })
     ):
-        res = await client.post("/api/v1/tutor/chat", json={
+        res = await premium_client.post("/api/v1/tutor/chat", json={
             "message": "Explain der, die, das.",
             "cefr_level": "A1"
         })
@@ -451,15 +455,15 @@ async def test_tutor_chat_when_model_missing(client, monkeypatch):
         assert f"ollama pull {settings.OLLAMA_MODEL}" in res.json()["detail"]
 
 @pytest.mark.asyncio
-async def test_tutor_chat_success_and_source_attribution(client):
+async def test_tutor_chat_success_and_source_attribution(premium_client):
     """Verify mocked successful chat with RAG source attribution and conversation persistence."""
     db = get_db()
     # Add indexed material
-    owner_token = _current_user_id.set(client.user_id)
+    owner_token = _current_user_id.set(premium_client.user_id)
     try:
         mat = await db.materials.insert_one({
         "title": "A1 Negation Guide",
-        "user_id": client.user_id,
+        "user_id": premium_client.user_id,
         "cefr_level": "A1",
         "topic": "Negation",
         "extracted_text": "Nicht verneint Verben und Adjektive. Kein verneint Nomen mit unbestimmtem Artikel."
@@ -490,7 +494,7 @@ async def test_tutor_chat_success_and_source_attribution(client):
         "generate_chat",
         new=AsyncMock(return_value=mock_reply)
     ):
-        chat_res = await client.post("/api/v1/tutor/chat", json={
+        chat_res = await premium_client.post("/api/v1/tutor/chat", json={
             "message": "Explain the difference between nicht and kein.",
             "cefr_level": "A1",
             "material_id": mat_id
@@ -507,7 +511,7 @@ async def test_tutor_chat_success_and_source_attribution(client):
         conv_id = data["conversation_id"]
 
         # Follow-up in the same conversation
-        follow_up_res = await client.post("/api/v1/tutor/chat", json={
+        follow_up_res = await premium_client.post("/api/v1/tutor/chat", json={
             "message": "Can you give me an example with 'kein'?",
             "conversation_id": conv_id,
             "cefr_level": "A1"
@@ -516,14 +520,14 @@ async def test_tutor_chat_success_and_source_attribution(client):
         assert follow_up_res.json()["conversation_id"] == conv_id
 
         # Verify conversation retrieval endpoint
-        get_conv = await client.get(f"/api/v1/tutor/conversations/{conv_id}")
+        get_conv = await premium_client.get(f"/api/v1/tutor/conversations/{conv_id}")
         assert get_conv.status_code == 200
         conv_data = get_conv.json()
         # 2 questions + 2 assistant answers = 4 messages
         assert len(conv_data["messages"]) == 4
 
         # Delete conversation
-        del_conv = await client.delete(f"/api/v1/tutor/conversations/{conv_id}")
+        del_conv = await premium_client.delete(f"/api/v1/tutor/conversations/{conv_id}")
         assert del_conv.status_code == 200
 
     # Cleanup
@@ -531,19 +535,19 @@ async def test_tutor_chat_success_and_source_attribution(client):
     await RetrievalService.delete_material_chunks(mat_id)
 
 @pytest.mark.asyncio
-async def test_chat_payload_validation(client):
+async def test_chat_payload_validation(premium_client):
     """Verify input validation: empty message and oversized message rejected."""
     # Empty message
-    res_empty = await client.post("/api/v1/tutor/chat", json={"message": "   "})
+    res_empty = await premium_client.post("/api/v1/tutor/chat", json={"message": "   "})
     assert res_empty.status_code in [400, 422]
 
     # Oversized message
     huge_msg = "A" * 2500
-    res_huge = await client.post("/api/v1/tutor/chat", json={"message": huge_msg})
+    res_huge = await premium_client.post("/api/v1/tutor/chat", json={"message": huge_msg})
     assert res_huge.status_code == 422
 
 @pytest.mark.asyncio
-async def test_ai_exercise_generation_and_malformed_handling(client):
+async def test_ai_exercise_generation_and_malformed_handling(premium_client):
     """Malformed AI output may use authored fallback questions, never AI labels."""
     with patch.object(
         OllamaService,
@@ -554,7 +558,7 @@ async def test_ai_exercise_generation_and_malformed_handling(client):
         "generate_chat",
         new=AsyncMock(return_value="I am an AI and here are some thoughts without valid JSON at all!")
     ):
-        gen_res = await client.post("/api/v1/tutor/exercises/generate", json={
+        gen_res = await premium_client.post("/api/v1/tutor/exercises/generate", json={
             "cefr_level": "A1",
             "count": 3
         })
@@ -567,12 +571,12 @@ async def test_ai_exercise_generation_and_malformed_handling(client):
         await get_db().exercises.delete_many({"id": {"$in": generated_ids}})
 
 @pytest.mark.asyncio
-async def test_index_rebuild_and_retry_endpoints(client):
+async def test_index_rebuild_and_retry_endpoints(premium_client):
     """Verify /api/v1/tutor/index/rebuild and /api/v1/tutor/index/retry/{id}."""
     db = get_db()
     mat = await db.materials.insert_one({
         "title": "Index Test Document",
-        "user_id": client.user_id,
+        "user_id": premium_client.user_id,
         "file_type": "txt",
         "source_type": "upload",
         "cefr_level": "A1",
@@ -582,17 +586,17 @@ async def test_index_rebuild_and_retry_endpoints(client):
     mat_id = str(mat.inserted_id)
 
     # Retry single material index
-    retry_res = await client.post(f"/api/v1/tutor/index/retry/{mat_id}")
+    retry_res = await premium_client.post(f"/api/v1/tutor/index/retry/{mat_id}")
     assert retry_res.status_code == 200
     assert retry_res.json()["status"] == "indexed"
 
     # Rebuild all indexes
-    rebuild_res = await client.post("/api/v1/tutor/index/rebuild")
+    rebuild_res = await premium_client.post("/api/v1/tutor/index/rebuild")
     assert rebuild_res.status_code == 200
     assert rebuild_res.json()["total_processed"] >= 1
 
     # Index status check
-    status_res = await client.get("/api/v1/tutor/index/status")
+    status_res = await premium_client.get("/api/v1/tutor/index/status")
     assert status_res.status_code == 200
     assert status_res.json()["total_chunks"] >= 1
 

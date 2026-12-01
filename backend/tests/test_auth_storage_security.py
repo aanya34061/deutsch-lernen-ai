@@ -79,6 +79,12 @@ async def test_same_origin_api_requests_are_allowed_without_cors_allowlist(clien
 
 @pytest.mark.asyncio
 async def test_learner_records_and_material_files_are_owner_scoped(client):
+    # This regression checks per-user isolation inside the premium APIs, so both
+    # accounts need valid entitlement to reach the ownership checks.
+    await get_db().subscription_access.insert_one({
+        "_id": client.user_id, "active": True, "revoked": False,
+        "expires_at": datetime.now(timezone.utc) + timedelta(days=30),
+    })
     created = await client.post(
         "/api/v1/library/upload",
         files={"file": ("owned.txt", b"Ich lerne Deutsch.", "text/plain")},
@@ -181,6 +187,10 @@ async def test_learner_records_and_material_files_are_owner_scoped(client):
         registered = await other.post("/api/v1/auth/register", json=credentials)
         assert registered.status_code == 201
         other.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
+        await get_db().subscription_access.insert_one({
+            "_id": registered.json()["id"], "active": True, "revoked": False,
+            "expires_at": datetime.now(timezone.utc) + timedelta(days=30),
+        })
 
         assert (await other.get(f"/api/v1/library/{material_id}")).status_code == 404
         assert (await other.get(f"/api/v1/library/{material_id}/file")).status_code == 404
