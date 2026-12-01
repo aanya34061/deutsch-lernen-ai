@@ -31,14 +31,6 @@ export const authenticate = async (endpoint, credentials) => {
   csrfToken = result.csrf_token;
   return result;
 };
-export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
-export const startGoogleAuth = async (redirectTo = '/') =>
-  (await api.post('/auth/google/start', { redirect_to: redirectTo })).data;
-export const completeGoogleAuth = async (payload) => {
-  const result = (await api.post('/auth/google/callback', payload)).data;
-  csrfToken = result.csrf_token;
-  return result;
-};
 export const logout = async () => {
   await api.post('/auth/logout');
   csrfToken = null;
