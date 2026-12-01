@@ -36,6 +36,17 @@ export const logout = async () => {
   csrfToken = null;
 };
 
+export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
+export const startGoogleAuth = async (redirectTo = '/') => {
+  const redirectUri = `${window.location.origin}/auth/google/callback`;
+  return (await api.post('/auth/google/start', { redirect_to: redirectTo, redirect_uri: redirectUri })).data;
+};
+export const completeGoogleAuth = async ({ code, state, error }) => {
+  const result = (await api.post('/auth/google/callback', { code, state, error })).data;
+  csrfToken = result.csrf_token;
+  return result;
+};
+
 export const getHealth = async () => {
   const response = await api.get('/health');
   return response.data;

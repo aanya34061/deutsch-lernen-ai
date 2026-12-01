@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = ""
     SESSION_COOKIE_NAME: str = "deutsch_session"
     SESSION_TTL_DAYS: int = 14
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    GOOGLE_CLIENT_SECRET: Optional[str] = None
+    GOOGLE_REDIRECT_URI: Optional[str] = None
+    GOOGLE_ALLOWED_REDIRECT_URIS: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -60,6 +64,13 @@ class Settings(BaseSettings):
         if not origins and self.APP_ENV.lower() != "production":
             return ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
         return origins
+
+    @property
+    def google_allowed_redirect_uri_list(self) -> list[str]:
+        values = [value.strip() for value in self.GOOGLE_ALLOWED_REDIRECT_URIS.split(",") if value.strip()]
+        if self.GOOGLE_REDIRECT_URI and self.GOOGLE_REDIRECT_URI.strip():
+            values.append(self.GOOGLE_REDIRECT_URI.strip())
+        return list(dict.fromkeys(values))
 
 settings = Settings()
 if settings.APP_ENV.lower() == "production":

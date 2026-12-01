@@ -4,6 +4,7 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
 
@@ -12,6 +13,38 @@ from app.database import get_db
 
 _current_user_id: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("current_user_id", default=None)
 _current_user: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("current_user", default=None)
+
+
+def normalize_origin(value: str) -> Optional[str]:
+    try:
+        parsed = urlsplit(value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            return None
+        port = f":{parsed.port}" if parsed.port else ""
+        return f"{parsed.scheme.lower()}://{parsed.hostname.lower()}{port}"
+    except (ValueError, AttributeError):
+        return None
+
+
+def resolve_request_origin(request: Request) -> str:
+    forwarded_host = request.headers.get("x-forwarded-host", "").split(",", 1)[0].strip()
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip()
+    host = forwarded_host or request.url.netloc
+    proto = forwarded_proto or request.url.scheme
+    return normalize_origin(f"{proto}://{host}") or normalize_origin(str(request.base_url)) or ""
+
+
+def public_account(account: dict) -> dict:
+    return {
+        "id": str(account["_id"]),
+        "username": account["username"],
+        "name": account.get("name") or account["username"],
+        "email": account.get("email"),
+        "picture": account.get("picture"),
+        "auth_provider": account.get("auth_provider", "local"),
+        "current_level": account.get("current_level", "A1"),
+        "target_level": account.get("target_level", "B1"),
+    }
 
 
 def current_user_id() -> str:
@@ -34,7 +67,10 @@ def _token_hash(token: str) -> str:
 
 async def authenticate_request(request: Request) -> tuple[Optional[dict], Optional[contextvars.Token], Optional[contextvars.Token]]:
     path = request.url.path
-    if path in {"/api/v1/health", "/api/v1/auth/register", "/api/v1/auth/login"}:
+    if path in {
+        "/api/v1/health", "/api/v1/auth/register", "/api/v1/auth/login",
+        "/api/v1/auth/google/config", "/api/v1/auth/google/start", "/api/v1/auth/google/callback",
+    }:
         return None, None, None
 
     token = request.cookies.get(settings.SESSION_COOKIE_NAME)

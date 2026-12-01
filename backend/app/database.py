@@ -64,8 +64,13 @@ async def init_db_indexes():
     try:
         db = get_db()
         await db.accounts.create_index("username", unique=True)
+        await db.accounts.create_index("google_sub", unique=True, partialFilterExpression={"google_sub": {"$type": "string"}})
+        await db.accounts.create_index("email", unique=True, partialFilterExpression={"email": {"$type": "string"}})
         await db.sessions.create_index("token_hash", unique=True)
         await db.sessions.create_index("expires_at", expireAfterSeconds=0)
+        await db.oauth_states.create_index("state_hash", unique=True)
+        await db.oauth_states.create_index("expires_at", expireAfterSeconds=0)
+        await db.request_limits.create_index("expires_at", expireAfterSeconds=0)
         # users
         await db.users.create_index("username", unique=True)
         # materials

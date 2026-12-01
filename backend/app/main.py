@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import connect_to_mongo, close_mongo_connection
 from app.routers import auth, health, dashboard, levels, library, lessons, exercises, vocabulary, tutor, practice, study
 from app.security import authenticate_request, reset_request_user
+from app.rate_limit import enforce_request_limit
 from app.services.storage_service import ObjectStorage
 
 logging.basicConfig(
@@ -69,6 +70,16 @@ async def learner_session_middleware(request: Request, call_next):
             normalized_origin = f"{parsed_origin.scheme}://{parsed_origin.netloc}"
             if normalized_origin != request_origin and normalized_origin not in settings.cors_origin_list:
                 return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
+        try:
+            allowed, retry_after = await enforce_request_limit(request)
+        except PyMongoError:
+            return JSONResponse(status_code=503, content={"detail": "Authentication is temporarily unavailable."})
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many sign-in attempts. Please try again shortly."},
+                headers={"Retry-After": str(retry_after)},
+            )
         try:
             _, user_id_token, user_token = await authenticate_request(request)
         except HTTPException as exc:
