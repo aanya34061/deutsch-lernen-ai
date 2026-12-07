@@ -12,7 +12,8 @@ async def get_health():
     """Health check endpoint reporting backend, database, and AI service configuration."""
     db_health = await check_db_health()
     
-    # Check Ollama status safely with short timeout
+    # Report the configured provider without exposing credentials. Cloudflare
+    # readiness is true only after a successful inference in this runtime.
     ai_status = await OllamaService.check_status()
     ollama_status = ai_status.get("status") if ai_status.get("provider") in {"disabled", "hosted", "cloudflare-workers-ai"} else ("online" if ai_status.get("is_ready") else (
         "offline" if not ai_status.get("is_running") else f"model_missing ({ai_status.get('configured_model')})"
@@ -32,7 +33,8 @@ async def get_health():
             "status": ollama_status,
             "detailed_status": ai_status.get("status"),
             "is_ready": ai_status.get("is_ready"),
-            "live_verified": False if ai_status.get("provider") == "cloudflare-workers-ai" else None,
+            "configuration_valid": ai_status.get("configuration_valid"),
+            "live_verified": ai_status.get("live_verified"),
             "is_running": ai_status.get("is_running"),
             "model_available": ai_status.get("model_available"),
             **({"base_url": settings.OLLAMA_BASE_URL} if settings.APP_ENV.lower() != "production" and settings.AI_PROVIDER.lower() == "ollama" else {}),

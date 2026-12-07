@@ -26,6 +26,9 @@ async def test_cloudflare_chat_uses_openai_compatible_contract_and_caps(monkeypa
     monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
     monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
     monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+    monkeypatch.setattr(settings, "AI_EMBED_MODEL", "@cf/google/embeddinggemma-2")
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setattr("app.services.ollama_service._cloudflare_chat_verified_at", None)
     monkeypatch.setattr(settings, "AI_MAX_OUTPUT_TOKENS", 128)
     monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
     response = Mock()
@@ -44,6 +47,29 @@ async def test_cloudflare_chat_uses_openai_compatible_contract_and_caps(monkeypa
     assert payload["model"] == "@cf/zai-org/glm-4.7-flash"
     assert payload["max_tokens"] == 128
     assert payload["options"] == {"rejectIfBusy": True}
+    status = await OllamaService.check_status()
+    assert status["configuration_valid"] is True
+    assert status["live_verified"] is True
+    assert status["is_ready"] is True
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_status_does_not_claim_ready_from_configuration_alone(monkeypatch):
+    monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
+    monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
+    monkeypatch.setattr(settings, "AI_MODEL", "@cf/zai-org/glm-4.7-flash")
+    monkeypatch.setattr(settings, "AI_EMBED_MODEL", "@cf/google/embeddinggemma-2")
+    monkeypatch.setattr("app.services.ollama_service._cloudflare_chat_verified_at", None)
+
+    status = await OllamaService.check_status()
+
+    assert status["status"] == "configured"
+    assert status["configuration_valid"] is True
+    assert status["live_verified"] is False
+    assert status["is_ready"] is False
 
 
 @pytest.mark.asyncio

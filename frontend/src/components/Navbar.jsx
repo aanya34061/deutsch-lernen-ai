@@ -44,7 +44,7 @@ export default function Navbar({
             className={`badge rounded-pill d-flex align-items-center gap-2 px-2 py-1 ${
               isConnected ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle'
             }`}
-            title={`MongoDB: ${healthStatus?.database?.status || 'checking'}, Ollama: ${healthStatus?.ai_engine?.status || 'unknown'}`}
+            title={`MongoDB: ${healthStatus?.database?.status || 'checking'}, AI provider: ${healthStatus?.ai_engine?.provider || 'unknown'} (${healthStatus?.ai_engine?.status || 'unknown'})`}
           >
             <span className={`pulse-dot ${isConnected ? 'online' : 'offline'}`}></span>
             <span className="small d-none d-md-inline">

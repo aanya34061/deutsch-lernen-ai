@@ -62,6 +62,8 @@ export default function TutorPage({ currentLevel }) {
   const [contextLoadError, setContextLoadError] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const aiDisabled = checkingStatus || aiStatus?.status === 'disabled' || aiStatus?.status === 'not_configured'
+    || (aiStatus?.provider === 'cloudflare-workers-ai' && aiStatus?.configuration_valid === false);
 
   // Scroll to bottom
   const scrollToBottom = () => {
@@ -87,10 +89,11 @@ export default function TutorPage({ currentLevel }) {
       setAiStatus(statusData);
     } catch (err) {
       setAiStatus({
-        status: 'ollama_not_running',
+        status: 'unavailable',
         is_ready: false,
         is_running: false,
-        message: 'Could not connect to backend tutor service.'
+        provider: 'unknown',
+        message: 'The AI service is temporarily unavailable.'
       });
     } finally {
       setCheckingStatus(false);
@@ -156,7 +159,7 @@ export default function TutorPage({ currentLevel }) {
   // Send message
   const handleSendMessage = async (textToSend) => {
     const text = (textToSend || inputMessage).trim();
-    if (!text || generating) return;
+    if (!text || generating || aiDisabled) return;
 
     setInputMessage('');
     setChatError(null);
@@ -193,6 +196,20 @@ export default function TutorPage({ currentLevel }) {
 
       setMessages(prev => [...prev, assistantMsg]);
       setActiveConversationId(res.conversation_id);
+      // The successful response itself proves inference worked. A follow-up
+      // status request can land on another serverless instance, so reflect
+      // this verified result locally rather than relying on instance memory.
+      if (aiStatus?.provider === 'cloudflare-workers-ai') {
+        setAiStatus(prev => ({
+          ...prev,
+          status: 'configured',
+          is_ready: true,
+          is_running: true,
+          model_available: true,
+          configuration_valid: true,
+          live_verified: true
+        }));
+      }
 
       // Refresh conversations list to update title and message count
       try {
@@ -228,6 +245,7 @@ export default function TutorPage({ currentLevel }) {
 
   // Generate exercises action
   const handleOpenExerciseModal = async () => {
+    if (aiDisabled) return;
     setExerciseModalOpen(true);
     setGeneratedExercises([]);
     setExerciseError(null);
@@ -270,7 +288,15 @@ export default function TutorPage({ currentLevel }) {
     if (aiStatus?.status === 'disabled' || aiStatus?.status === 'not_configured') {
       return (
         <span className="badge bg-secondary-subtle text-secondary border" title={aiStatus?.message || 'AI is unavailable.'}>
-          AI unavailable
+          {aiStatus?.status === 'not_configured' ? 'AI service is being configured' : 'AI Tutor unavailable'}
+        </span>
+      );
+    }
+
+    if (aiStatus?.provider === 'cloudflare-workers-ai' && !aiStatus?.is_ready) {
+      return (
+        <span className="badge bg-warning-subtle text-dark border border-warning" title={aiStatus?.message || 'AI availability has not been verified yet.'}>
+          {aiStatus?.configuration_valid ? 'AI service not yet verified' : 'AI service is being configured'}
         </span>
       );
     }
@@ -279,11 +305,11 @@ export default function TutorPage({ currentLevel }) {
       return (
         <span
           className={`badge ${aiStatus?.provider === 'cloudflare-workers-ai' ? 'bg-info-subtle text-info border-info' : 'bg-success-subtle text-success border-success-subtle'} border d-flex align-items-center gap-1 cursor-pointer`}
-          title={aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare settings are present; a live request has not verified them.' : `Ollama running on ${aiStatus.base_url} with model ${aiStatus.configured_model}`}
+          title={aiStatus?.provider === 'cloudflare-workers-ai' ? 'A successful recent model inference verified availability.' : `Ollama running on ${aiStatus.base_url} with model ${aiStatus.configured_model}`}
           onClick={() => setShowSetupModal(true)}
           style={{ cursor: 'pointer' }}
         >
-          {aiStatus?.provider === 'cloudflare-workers-ai' ? `Configured · not live-verified` : <><span className="pulse-dot online"></span>Ready ({aiStatus.configured_model})</>}
+          {aiStatus?.provider === 'cloudflare-workers-ai' ? 'AI Tutor available' : <><span className="pulse-dot online"></span>Ready ({aiStatus.configured_model})</>}
         </span>
       );
     }
@@ -310,7 +336,7 @@ export default function TutorPage({ currentLevel }) {
         title="Click for setup instructions"
       >
         <span className="pulse-dot offline"></span>
-        Ollama not running
+        AI Tutor temporarily unavailable
       </span>
     );
   };
@@ -327,10 +353,14 @@ export default function TutorPage({ currentLevel }) {
             {renderStatusBadge()}
           </div>
           <small className="text-muted">
-            {aiStatus?.status === 'disabled' || aiStatus?.status === 'not_configured'
-              ? 'AI is not configured on this preview. The rest of your learning tools remain available.'
+            {aiStatus?.status === 'disabled'
+              ? 'The AI Tutor is currently disabled. Your other learning tools remain available.'
+              : aiStatus?.status === 'not_configured'
+                ? 'The AI Tutor is being configured. Your other learning tools remain available.'
               : aiStatus?.provider === 'cloudflare-workers-ai'
-                ? 'Patient beginner tutor grounded in your uploaded study notes. Provider settings are configured; live availability is checked when you send a request.'
+                ? aiStatus?.is_ready
+                  ? 'Patient beginner tutor grounded in your uploaded study notes. Cloudflare Workers AI recently completed a successful model response.'
+                  : 'Patient beginner tutor grounded in your uploaded study notes. Availability is verified by the first successful AI response.'
                 : 'Patient beginner tutor (Klara) with local AI grounded in your uploaded study notes.'}
           </small>
         </div>
@@ -340,6 +370,7 @@ export default function TutorPage({ currentLevel }) {
             className="btn btn-outline-primary btn-sm d-flex align-items-center gap-1"
             onClick={handleOpenExerciseModal}
             title="Generate practice questions from current context"
+            disabled={aiDisabled}
           >
             <i className="bi bi-patch-question-fill"></i>
             <span>Practice Questions</span>
@@ -507,7 +538,7 @@ export default function TutorPage({ currentLevel }) {
                         key={qIdx}
                         className="btn btn-outline-secondary btn-sm text-start"
                         onClick={() => handleSendMessage(q)}
-                        disabled={generating}
+                        disabled={generating || aiDisabled}
                       >
                         <i className="bi bi-chat-quote me-1 text-primary"></i>
                         {q}
@@ -690,13 +721,13 @@ export default function TutorPage({ currentLevel }) {
                     placeholder={`Ask a question or enter a sentence for level ${level}... (Enter to send)`}
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
-                    disabled={generating}
+                    disabled={generating || aiDisabled}
                     autoFocus
                   />
                   <button
                     className="btn btn-primary d-flex align-items-center gap-1 px-3"
                     type="submit"
-                    disabled={!inputMessage.trim() || generating}
+                    disabled={!inputMessage.trim() || generating || aiDisabled}
                   >
                     {generating ? (
                       <span className="spinner-border spinner-border-sm" role="status"></span>
@@ -714,7 +745,7 @@ export default function TutorPage({ currentLevel }) {
               <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-1 text-muted" style={{ fontSize: '0.75rem' }}>
                 <div>
                   <i className="bi bi-shield-check text-success me-1"></i>
-                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI · Free-plan status must be verified' : 'Local AI'}</span>
+                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI · server-side' : aiStatus?.provider === 'ollama' ? 'Local AI' : 'AI service unavailable'}</span>
                   {selectedMaterialId && (
                     <span className="ms-2 badge bg-light text-dark border">
                       Source locked to selected material
@@ -806,7 +837,7 @@ export default function TutorPage({ currentLevel }) {
               <div className="modal-header">
                 <h5 className="modal-title fw-bold d-flex align-items-center gap-2">
                   <i className="bi bi-cpu-fill text-primary"></i>
-                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI Status' : 'Local AI Engine Status (Ollama)'}</span>
+                  <span>{aiStatus?.provider === 'cloudflare-workers-ai' ? 'Cloudflare Workers AI Status' : aiStatus?.provider === 'ollama' ? 'Local AI Engine Status (Ollama)' : 'AI Tutor Status'}</span>
                 </h5>
                 <button
                   type="button"
@@ -824,8 +855,8 @@ export default function TutorPage({ currentLevel }) {
                     <tr>
                       <th className="bg-light">Connection</th>
                       <td>
-                        <span className={`badge ${aiStatus?.is_running ? 'bg-success' : 'bg-danger'}`}>
-                          {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Configured · not live-verified' : aiStatus?.is_running ? 'Running' : 'Offline'}
+                  <span className={`badge ${aiStatus?.is_ready ? 'bg-success' : aiStatus?.configuration_valid ? 'bg-warning text-dark' : 'bg-danger'}`}>
+                          {aiStatus?.provider === 'cloudflare-workers-ai' ? aiStatus?.is_ready ? 'Inference verified' : aiStatus?.configuration_valid ? 'Configured · inference not verified' : 'Configuration incomplete' : aiStatus?.is_running ? 'Running' : 'Unavailable'}
                         </span>
                       </td>
                     </tr>
@@ -837,7 +868,7 @@ export default function TutorPage({ currentLevel }) {
                       <th className="bg-light">Model Status</th>
                       <td>
                         <span className={`badge ${aiStatus?.model_available ? 'bg-success' : 'bg-warning text-dark'}`}>
-                          {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Not live-verified' : aiStatus?.model_available ? 'Installed' : 'Missing'}
+                          {aiStatus?.provider === 'cloudflare-workers-ai' ? aiStatus?.is_ready ? 'Inference verified' : 'Not yet verified' : aiStatus?.model_available ? 'Installed' : 'Missing'}
                         </span>
                       </td>
                     </tr>
@@ -857,7 +888,7 @@ export default function TutorPage({ currentLevel }) {
                 </table>
 
                 {aiStatus?.provider === 'cloudflare-workers-ai' ? (
-                  <div className="alert alert-info small mb-3">Cloudflare Workers AI is configured on the backend. Live availability and the account billing plan have not been verified. Keep the account on Workers Free; no paid fallback is configured.</div>
+                  <div className="alert alert-info small mb-3">Cloudflare Workers AI calls are server-side and have no paid-provider fallback. Availability is marked ready only after a successful model response. Keep the Cloudflare account on Workers Free to avoid billable overage.</div>
                 ) : <><h6 className="fw-bold small text-dark mb-2">How to install & start Ollama:</h6>
                 <ol className="small text-muted ps-3 mb-3">
                   <li className="mb-1">
@@ -886,7 +917,7 @@ export default function TutorPage({ currentLevel }) {
 
                 <div className="p-3 bg-light rounded border small text-muted">
                   <i className="bi bi-shield-lock-fill text-success me-1"></i>
-                  <strong>AI provider:</strong> {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Requests are sent from the backend to Cloudflare Workers AI. Do not enter private information into AI prompts.' : 'Inference runs locally on your machine.'}
+                  <strong>AI provider:</strong> {aiStatus?.provider === 'cloudflare-workers-ai' ? 'Requests are sent from the backend to Cloudflare Workers AI. Do not enter private information into AI prompts.' : aiStatus?.provider === 'ollama' ? 'Inference runs locally on your machine.' : 'No AI provider is currently available.'}
                   No paid AI API is required. Access to the in-app AI Tutor requires Premium.
                 </div>
               </div>

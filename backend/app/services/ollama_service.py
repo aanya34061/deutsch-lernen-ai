@@ -1,10 +1,12 @@
 import logging
+import time
 from typing import List, Dict, Any, Optional
 import httpx
 from app.config import settings
 from app.rate_limit import reserve_ai_request, AIRequestLimitExceeded
 
 logger = logging.getLogger("german_app.ollama")
+_cloudflare_chat_verified_at: Optional[float] = None
 
 class OllamaError(Exception):
     """Base exception for Ollama errors."""
@@ -53,6 +55,10 @@ class OllamaService:
                 "setup_instructions": "A hosted AI provider can be configured by the application owner.",
             }
         if provider == "cloudflare-workers-ai":
+            live_verified = bool(
+                _cloudflare_chat_verified_at
+                and time.monotonic() - _cloudflare_chat_verified_at < 600
+            )
             configured = bool(
                 settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_MODEL
                 and settings.AI_EMBED_MODEL and settings.CLOUDFLARE_ACCOUNT_ID
@@ -61,13 +67,15 @@ class OllamaService:
             return {
                 "status": "configured" if configured else "not_configured",
                 "provider": "cloudflare-workers-ai",
-                "is_ready": configured,
-                "is_running": configured,
-                "model_available": configured,
+                "is_ready": configured and live_verified,
+                "is_running": configured and live_verified,
+                "model_available": configured and live_verified,
+                "configuration_valid": configured,
+                "live_verified": live_verified,
                 "configured_model": settings.AI_MODEL if configured else None,
                 "configured_embed_model": settings.AI_EMBED_MODEL if configured else None,
                 "configured_speech_model": settings.AI_WHISPER_MODEL if configured else None,
-                "message": "Cloudflare Workers AI settings are present; live availability is confirmed on a request." if configured else "Cloudflare settings or Workers Free plan confirmation are missing; AI requests are disabled.",
+                "message": ("Cloudflare Workers AI inference succeeded recently." if live_verified else "Cloudflare Workers AI is configured; send a request to verify live availability.") if configured else "Cloudflare settings or Workers Free plan confirmation are missing; AI requests are disabled.",
             }
         if provider in {"openai-compatible", "hosted"}:
             configured = bool(settings.AI_API_BASE_URL and settings.AI_API_KEY and settings.AI_MODEL)
@@ -257,6 +265,9 @@ class OllamaService:
                     content = res.json()["choices"][0]["message"]["content"].strip()
                     if not content:
                         raise OllamaError("The AI service returned an empty response. Please try again.")
+                    if provider == "cloudflare-workers-ai":
+                        global _cloudflare_chat_verified_at
+                        _cloudflare_chat_verified_at = time.monotonic()
                     return content
             except (AIQuotaExceededError, OllamaNotRunningError, OllamaError):
                 raise

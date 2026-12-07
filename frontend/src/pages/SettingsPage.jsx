@@ -25,7 +25,7 @@ export default function SettingsPage({ healthStatus, onRefresh }) {
         <div>
           <h3 className="fw-bold mb-1">System & AI Settings</h3>
           <p className="text-muted mb-0">
-            Configure local AI providers, inspect MongoDB health, and review speech engines.
+            Review AI provider status, MongoDB health, and speech engines.
           </p>
         </div>
         <Link to="/" className="btn btn-outline-secondary btn-sm">
@@ -72,7 +72,7 @@ export default function SettingsPage({ healthStatus, onRefresh }) {
                     </td>
                   </tr>
                   <tr>
-                    <th className="bg-light">Ollama Status</th>
+                    <th className="bg-light">AI Provider Status</th>
                     <td>
                       <span className="badge bg-secondary">
                         {healthStatus?.ai_engine?.status || 'unknown'}

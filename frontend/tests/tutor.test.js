@@ -22,13 +22,13 @@ test('AI German Tutor & RAG System (Phase 4)', async (t) => {
       if (generating) return 'generating';
       if (isReady) return 'ready';
       if (isRunning && !isReady) return 'model_not_installed';
-      if (!isRunning) return 'ollama_not_running';
+      if (!isRunning) return 'temporarily_unavailable';
       return 'failed';
     };
 
     assert.strictEqual(mapStatus('ready', true, true, false), 'ready');
     assert.strictEqual(mapStatus('running', false, true, false), 'model_not_installed');
-    assert.strictEqual(mapStatus('offline', false, false, false), 'ollama_not_running');
+    assert.strictEqual(mapStatus('offline', false, false, false), 'temporarily_unavailable');
     assert.strictEqual(mapStatus('ready', true, true, true), 'generating');
   });
 

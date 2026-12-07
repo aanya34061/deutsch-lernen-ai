@@ -112,7 +112,7 @@ async def chat_with_tutor(req: TutorChatRequest):
     except OllamaError:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The local AI service could not complete this request. Please try again."
+            detail="The configured AI service could not complete this request. Please try again."
         )
     except Exception as e:
         logger.error("Unexpected tutor chat error (%s).", type(e).__name__)
