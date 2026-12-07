@@ -107,17 +107,22 @@ db_instance = Database()
 
 async def connect_to_mongo():
     logger.info("Connecting to MongoDB...")
+    stage = "client_initialization"
     try:
         client = AsyncIOMotorClient(
             settings.MONGODB_URI,
             serverSelectionTimeoutMS=3000
         )
         # Verify connection
+        stage = "authentication_and_ping"
         await client.admin.command('ping')
+        stage = "database_selection"
         db_instance.client = client
         db_instance.db = client[settings.MONGODB_DB_NAME]
         logger.info(f"Successfully connected to MongoDB database: {settings.MONGODB_DB_NAME}")
+        stage = "index_initialization"
         await init_db_indexes()
+        stage = "startup_data_initialization"
         await hide_legacy_demo_records()
         await mark_interrupted_material_processing()
         await seed_initial_data_if_empty()
@@ -126,7 +131,18 @@ async def connect_to_mongo():
     except Exception as e:
         db_instance.client = None
         db_instance.db = None
-        logger.error("Failed to connect to MongoDB (%s).", type(e).__name__)
+        # MongoDB exception messages can contain connection details. Log only
+        # the safe failure stage and server error code/name for diagnosis.
+        error_code = getattr(e, "code", None)
+        error_name = getattr(e, "code_name", None)
+        if not isinstance(error_code, int):
+            error_code = None
+        if not isinstance(error_name, str) or not error_name.replace("_", "").isalnum():
+            error_name = None
+        logger.error(
+            "MongoDB startup failed (stage=%s exception=%s code=%s code_name=%s).",
+            stage, type(e).__name__, error_code, error_name,
+        )
         if settings.APP_ENV.lower() == "production":
             raise RuntimeError("Production MongoDB connection failed; verify MONGODB_URI and network access.") from e
 
