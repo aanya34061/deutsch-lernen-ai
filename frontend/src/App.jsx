@@ -45,6 +45,16 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(undefined);
   const [subscriptionStatus, setSubscriptionStatus] = useState(null);
 
+  const refreshSubscriptionStatus = useCallback(async () => {
+    if (!currentUser) {
+      setSubscriptionStatus(null);
+      return null;
+    }
+    const status = await getSubscriptionStatus();
+    setSubscriptionStatus(status);
+    return status;
+  }, [currentUser]);
+
   useEffect(() => {
     let active = true;
     getCurrentUser()
@@ -95,8 +105,8 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser) { setSubscriptionStatus(null); return; }
-    getSubscriptionStatus().then(setSubscriptionStatus).catch(() => setSubscriptionStatus({ is_active: false, status: 'free' }));
-  }, [currentUser, location.pathname]);
+    refreshSubscriptionStatus().catch(() => setSubscriptionStatus({ is_active: false, status: 'free' }));
+  }, [currentUser, location.pathname, refreshSubscriptionStatus]);
 
   useEffect(() => {
     if (currentUser) trackPageView(location.pathname).catch(() => {});
@@ -165,9 +175,9 @@ export default function App() {
             <Route path="/subscription" element={<SubscriptionPage />} />
             <Route path="/checkout" element={<SubscriptionPage checkoutMode />} />
             <Route path="/subscription/status" element={<SubscriptionStatusPage />} />
-            <Route path="/payment/success" element={<PaymentResultPage state="success" />} />
-            <Route path="/payment/failed" element={<PaymentResultPage state="failed" />} />
-            <Route path="/payment/pending" element={<PaymentResultPage state="pending" />} />
+            <Route path="/payment/success" element={<PaymentResultPage state="success" onSubscriptionRefresh={refreshSubscriptionStatus} />} />
+            <Route path="/payment/failed" element={<PaymentResultPage state="failed" onSubscriptionRefresh={refreshSubscriptionStatus} />} />
+            <Route path="/payment/pending" element={<PaymentResultPage state="pending" onSubscriptionRefresh={refreshSubscriptionStatus} />} />
             <Route path="/admin" element={currentUser.role === 'admin' ? <AdminPage /> : <Navigate to="/" replace />} />
             <Route path="/admin/subscriptions" element={currentUser.role === 'admin' ? <AdminSubscriptionsPage /> : <Navigate to="/" replace />} />
             <Route path="/admin/goethe" element={currentUser.role === 'admin' ? <AdminGoethePage /> : <Navigate to="/" replace />} />

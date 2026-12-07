@@ -1,15 +1,17 @@
 import hashlib
 import hmac
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
-from httpx import AsyncClient
+from httpx import AsyncClient, ASGITransport
 
 from app.config import settings
 from app.database import get_db
+from app.main import app
 from app.services.payment_service import verify_razorpay_payment, capture_paypal_order
 from app.services.subscription_service import has_active_subscription, price_for_country
 
@@ -122,6 +124,87 @@ async def test_razorpay_signature_and_captured_payment_activate_once(client: Asy
     assert expiry_first == expiry_second
     assert (await get_db().payments.find_one({"_id": inserted.inserted_id}))["status"] == "captured"
     assert await has_active_subscription(client.user_id)
+
+
+@pytest.mark.asyncio
+async def test_payment_status_snapshot_reflects_capture_and_activation_after_refresh(client: AsyncClient):
+    db = get_db()
+    payment = await db.payments.insert_one({
+        "user_id": client.user_id,
+        "provider": "razorpay",
+        "provider_order_id": "order_status_snapshot",
+        "provider_payment_id": "pay_status_snapshot",
+        "amount_minor": 9900,
+        "amount_major": 99,
+        "currency": "INR",
+        "status": "captured",
+        "created_at": datetime.now(timezone.utc),
+    })
+
+    # A capture can be persisted before the subscription grant is visible.
+    pending = await client.get(f"/api/v1/subscription/payments/{payment.inserted_id}/status")
+    assert pending.status_code == 200
+    assert pending.json()["payment"]["status"] == "captured"
+    assert pending.json()["subscription"]["is_active"] is False
+    assert pending.json()["confirmed"] is False
+
+    expires_at = datetime.now(timezone.utc) + timedelta(days=90)
+    await db.subscription_access.insert_one({
+        "_id": client.user_id,
+        "active": True,
+        "revoked": False,
+        "expires_at": expires_at,
+        "last_grant_started_at": datetime.now(timezone.utc),
+        "applied_grant_ids": ["razorpay:pay_status_snapshot"],
+    })
+    refreshed = await client.get(f"/api/v1/subscription/payments/{payment.inserted_id}/status")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["payment"]["status"] == "captured"
+    assert refreshed.json()["subscription"]["is_active"] is True
+    assert refreshed.json()["confirmed"] is True
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://other-user") as other_client:
+        credentials = {"username": "other-payment-owner", "password": "Test-Passphrase-4921!", "name": "Other"}
+        registered = await other_client.post("/api/v1/auth/register", json=credentials)
+        assert registered.status_code == 201
+        other_client.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
+        hidden = await other_client.get(f"/api/v1/subscription/payments/{payment.inserted_id}/status")
+    assert hidden.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_duplicate_razorpay_webhook_does_not_extend_subscription(client: AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "RAZORPAY_WEBHOOK_SECRET", "webhook-test-secret")
+    now = datetime.now(timezone.utc)
+    sub_id = "sub_duplicate_webhook"
+    order_id = "order_duplicate_webhook"
+    payment_id = "pay_duplicate_webhook"
+    await get_db().subscriptions.insert_one({"_id": sub_id, "user_id": client.user_id, "status": "pending", "created_at": now})
+    await get_db().payments.insert_one({
+        "user_id": client.user_id, "subscription_id": sub_id, "provider": "razorpay",
+        "provider_order_id": order_id, "provider_payment_id": None, "local_reference": "duplicate-webhook",
+        "amount_minor": 9900, "amount_major": 99, "currency": "INR", "country_code": "IN", "status": "pending",
+    })
+    body = json.dumps({"event": "payment.captured", "payload": {"payment": {"entity": {
+        "id": payment_id, "order_id": order_id, "status": "captured", "amount": 9900,
+        "currency": "INR", "method": "upi",
+    }}}}).encode()
+    signature = hmac.new(b"webhook-test-secret", body, hashlib.sha256).hexdigest()
+    headers = {"x-razorpay-signature": signature, "x-razorpay-event-id": "evt_duplicate_delivery"}
+
+    first = await client.post("/api/v1/subscription/webhooks/razorpay", content=body, headers=headers)
+    expiry_first = (await get_db().subscription_access.find_one({"_id": client.user_id}))[
+        "expires_at"
+    ]
+    duplicate = await client.post("/api/v1/subscription/webhooks/razorpay", content=body, headers=headers)
+    expiry_duplicate = (await get_db().subscription_access.find_one({"_id": client.user_id}))[
+        "expires_at"
+    ]
+
+    assert first.status_code == 200
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+    assert expiry_first == expiry_duplicate
 
 
 @pytest.mark.asyncio

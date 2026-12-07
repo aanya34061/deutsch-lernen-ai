@@ -107,10 +107,17 @@ async def current_subscription_status(user_id: str) -> dict:
     now = datetime.now(timezone.utc)
     access = await db.subscription_access.find_one({"_id": user_id})
     latest = await db.subscriptions.find_one({"user_id": user_id}, sort=[("created_at", -1)])
-    is_active = bool(access and access.get("active") and not access.get("revoked") and access.get("expires_at") and access["expires_at"] > now)
-    status = "active" if is_active else ("revoked" if access and access.get("revoked") else "expired" if access and access.get("expires_at") else (latest or {}).get("status", "free"))
     expires_at = access.get("expires_at") if access else None
     started_at = access.get("last_grant_started_at") if access else None
+    # PyMongo commonly decodes BSON UTC dates as naive datetimes unless the
+    # client is configured with tz_aware=True. Interpret those values as UTC
+    # before comparing them with aware timestamps or returning them to clients.
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if started_at and started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+    is_active = bool(access and access.get("active") and not access.get("revoked") and expires_at and expires_at > now)
+    status = "active" if is_active else ("revoked" if access and access.get("revoked") else "expired" if access and access.get("expires_at") else (latest or {}).get("status", "free"))
     days_remaining = max(0, (expires_at - now).days) if is_active else 0
     return {
         "plan_id": PLAN_ID if is_active or latest else None,

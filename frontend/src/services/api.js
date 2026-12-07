@@ -75,6 +75,7 @@ export const createSubscriptionOrder = async (country_code, quote_id) => (await 
 export const verifyRazorpayPayment = async (payload) => (await api.post('/subscription/razorpay/verify', payload)).data;
 export const capturePayPalOrder = async (order_id) => (await api.post('/subscription/paypal/capture', { order_id }, { timeout: 30000 })).data;
 export const getOwnPayment = async (paymentId) => (await api.get(`/subscription/payments/${paymentId}`)).data;
+export const getOwnPaymentStatus = async (paymentId, timeoutMs = 8000) => (await api.get(`/subscription/payments/${paymentId}/status`, { timeout: Math.min(8000, timeoutMs) })).data;
 export const cancelOwnPayment = async (paymentId) => (await api.post(`/subscription/payments/${paymentId}/cancel`)).data;
 export const getAdminSubscriptionOverview = async () => (await api.get('/subscription/admin/overview')).data;
 export const getAdminSubscribers = async (params = {}) => (await api.get('/subscription/admin/subscribers', { params })).data;
