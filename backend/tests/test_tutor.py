@@ -46,7 +46,7 @@ async def test_cloudflare_chat_uses_openai_compatible_contract_and_caps(monkeypa
     payload = client.post.await_args.kwargs["json"]
     assert payload["model"] == "@cf/zai-org/glm-4.7-flash"
     assert payload["max_tokens"] == 128
-    assert payload["options"] == {"rejectIfBusy": True}
+    assert "options" not in payload
     status = await OllamaService.check_status()
     assert status["configuration_valid"] is True
     assert status["live_verified"] is True

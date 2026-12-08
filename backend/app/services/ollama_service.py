@@ -250,7 +250,6 @@ class OllamaService:
                 }
                 if provider == "cloudflare-workers-ai":
                     chat_payload["max_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
-                    chat_payload["options"] = {"rejectIfBusy": True}
                 async with httpx.AsyncClient(timeout=timeout or settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
                         f"{settings.AI_API_BASE_URL.rstrip('/')}/chat/completions",
@@ -273,6 +272,35 @@ class OllamaService:
                 raise
             except httpx.TimeoutException as exc:
                 raise OllamaTimeoutError("The hosted AI provider timed out. Please try again.") from exc
+            except httpx.HTTPStatusError as exc:
+                response = exc.response
+                provider_code = None
+                try:
+                    errors = response.json().get("errors", [])
+                    if errors and isinstance(errors[0], dict):
+                        candidate = errors[0].get("code")
+                        if isinstance(candidate, (int, str)) and str(candidate).isdigit():
+                            provider_code = str(candidate)[:8]
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                logger.warning(
+                    "Hosted AI provider rejected chat request (http_status=%s, provider_code=%s).",
+                    response.status_code,
+                    provider_code or "unavailable",
+                )
+                if response.status_code == 401:
+                    raise OllamaNotRunningError(
+                        "Cloudflare rejected the AI credentials. Check the Preview token's Workers AI permissions."
+                    ) from exc
+                if response.status_code == 404:
+                    raise OllamaNotRunningError(
+                        "Cloudflare could not find the configured AI account endpoint or model."
+                    ) from exc
+                if response.status_code == 400:
+                    raise OllamaError(
+                        "Cloudflare rejected the AI request format. Please try again or contact support."
+                    ) from exc
+                raise OllamaError("The hosted AI provider could not complete this request.") from exc
             except Exception as exc:
                 logger.warning("Hosted AI request failed (%s).", type(exc).__name__)
                 raise OllamaError("The hosted AI provider could not complete this request.") from exc
