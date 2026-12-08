@@ -1,8 +1,10 @@
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo import UpdateOne
 from pymongo.errors import OperationFailure, PyMongoError, ServerSelectionTimeoutError
 from app.config import settings
 
@@ -185,8 +187,8 @@ async def connect_to_mongo():
     try:
         client = AsyncIOMotorClient(
             settings.MONGODB_URI,
-            serverSelectionTimeoutMS=8000,
-            connectTimeoutMS=4000,
+            serverSelectionTimeoutMS=3000,
+            connectTimeoutMS=2500,
             maxPoolSize=10,
             minPoolSize=0,
             maxIdleTimeMS=60000,
@@ -294,18 +296,30 @@ async def init_db_indexes():
         return dict(db_instance.index_initialization)
 
     failures = []
-    initialized = 0
-    for index in REQUIRED_INDEXES:
-        try:
-            await db[index.collection].create_index(index.keys, **index.options)
-            initialized += 1
-        except Exception as exc:
-            failure = {"index": index.identifier, "exception": type(exc).__name__}
-            failures.append(failure)
-            logger.error(
-                "MongoDB index initialization failed (index=%s exception_class=%s)",
-                index.identifier, type(exc).__name__,
-            )
+    collection_locks = {
+        name: asyncio.Lock() for name in {index.collection for index in REQUIRED_INDEXES}
+    }
+    concurrency_limit = asyncio.Semaphore(10)
+
+    async def create_required_index(index: IndexDefinition) -> Optional[dict[str, str]]:
+        # Keep index builds for each collection ordered while allowing separate
+        # collections to initialize concurrently within the Mongo client pool.
+        async with concurrency_limit:
+            async with collection_locks[index.collection]:
+                try:
+                    await db[index.collection].create_index(index.keys, **index.options)
+                    return None
+                except Exception as exc:
+                    failure = {"index": index.identifier, "exception": type(exc).__name__}
+                    logger.error(
+                        "MongoDB index initialization failed (index=%s exception_class=%s)",
+                        index.identifier, type(exc).__name__,
+                    )
+                    return failure
+
+    results = await asyncio.gather(*(create_required_index(index) for index in REQUIRED_INDEXES))
+    failures.extend(failure for failure in results if failure is not None)
+    initialized = len(REQUIRED_INDEXES) - len(failures)
 
     status = "failed" if failures else "initialized"
     db_instance.index_initialization = {
@@ -378,14 +392,31 @@ async def seed_initial_data_if_empty():
             ("curriculum_lessons", "lesson_id", manifest["lessons"]),
         ):
             collection = db[collection_name]
+            active_ids = [record[key] for record in records]
+            existing_records = await collection.find(
+                {key: {"$in": active_ids}},
+                {"_id": 0, key: 1, "is_manually_edited": 1},
+            ).to_list(length=None)
+            existing_by_id = {record[key]: record for record in existing_records}
+            updates = []
             for record in records:
-                current = await collection.find_one({key: record[key]})
+                current = existing_by_id.get(record[key])
                 if current and current.get("is_manually_edited"):
                     # Keep edited curriculum bodies and metadata intact.
                     continue
-                await collection.update_one(
-                    {key: record[key]}, {"$set": record}, upsert=True
-                )
+                if current:
+                    # The filter also protects an edit made after the prefetch.
+                    updates.append(UpdateOne(
+                        {key: record[key], "is_manually_edited": {"$ne": True}},
+                        {"$set": record},
+                    ))
+                else:
+                    # Set-on-insert makes concurrent cold starts idempotent.
+                    updates.append(UpdateOne(
+                        {key: record[key]}, {"$setOnInsert": record}, upsert=True,
+                    ))
+            if updates:
+                await collection.bulk_write(updates, ordered=False)
         # Keep old authored records out of the active catalog when a curriculum
         # revision moves or retires a topic. Archive them instead of deleting
         # them so any historical progress references remain intact.
@@ -421,16 +452,28 @@ async def seed_practice_data_if_empty():
 
         # Keep starter reading content current for existing databases while preserving
         # any records explicitly marked as user-created.
-        reading_seeded_count = 0
+        reading_ids = [exercise["id"] for exercise in STARTING_READING_EXERCISES]
+        existing_reading = await db.practice_reading.find(
+            {"id": {"$in": reading_ids}}, {"_id": 1, "id": 1, "is_seeded": 1},
+        ).to_list(length=None)
+        existing_reading_by_id = {exercise["id"]: exercise for exercise in existing_reading}
+        reading_updates = []
         for exercise in STARTING_READING_EXERCISES:
-            existing = await db.practice_reading.find_one({"id": exercise["id"]})
+            existing = existing_reading_by_id.get(exercise["id"])
             if existing and existing.get("is_seeded") is False:
                 continue
             if existing:
-                await db.practice_reading.update_one({"_id": existing["_id"]}, {"$set": exercise})
+                reading_updates.append(UpdateOne(
+                    {"_id": existing["_id"], "is_seeded": {"$ne": False}},
+                    {"$set": exercise},
+                ))
             else:
-                await db.practice_reading.insert_one(exercise)
-            reading_seeded_count += 1
+                reading_updates.append(UpdateOne(
+                    {"id": exercise["id"]}, {"$setOnInsert": exercise}, upsert=True,
+                ))
+        if reading_updates:
+            await db.practice_reading.bulk_write(reading_updates, ordered=False)
+        reading_seeded_count = len(reading_updates)
         if reading_seeded_count:
             logger.info(f"Seeded or refreshed {reading_seeded_count} reading practice exercises.")
 
@@ -473,13 +516,16 @@ async def seed_goethe_mock_tests():
         tests = get_initial_goethe_tests()
         now = datetime.now(timezone.utc)
         collection = get_db().goethe_mock_tests
+        updates = []
         for test in tests:
             test["created_at"] = now
             test["updated_at"] = now
             test["published_at"] = now
-            await collection.update_one(
-                {"test_id": test["test_id"]}, {"$setOnInsert": test}, upsert=True
-            )
+            updates.append(UpdateOne(
+                {"test_id": test["test_id"]}, {"$setOnInsert": test}, upsert=True,
+            ))
+        if updates:
+            await collection.bulk_write(updates, ordered=False)
         logger.info("Goethe practice content ready (%s original tests).", len(tests))
     except Exception as exc:
         logger.exception("Could not seed Goethe mock tests (%s).", type(exc).__name__)
