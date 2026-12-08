@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import Card from '../components/Card';
 import LoadingState from '../components/LoadingState';
 import AlertMessage from '../components/AlertMessage';
+import { Tilt3DCard, easeArchitectural } from '../components/ui/MotionPrimitives';
 import { getReadingExercises, getReadingExercise, submitReadingAnswers, createVocabulary } from '../services/api';
 import { stopSpeech } from '../utils/speech';
 
@@ -200,22 +202,23 @@ export default function PracticeReadingPage({ currentLevel }) {
   return (
     <div className="container-fluid p-0">
       {/* Header bar */}
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 pb-2 border-bottom">
+      <div className="learning-page-heading d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
         <div>
-          <div className="d-flex align-items-center gap-2">
-            <h3 className="fw-bold mb-0">Lesen — German Reading Practice</h3>
-            <span className="badge bg-primary">Phase 5</span>
-          </div>
-          <small className="text-muted">
+          <h3 className="fw-bold mb-1">
+            <i className="bi bi-book-half text-primary me-2" />
+            Lesen — German Reading Practice
+          </h3>
+          <p className="text-muted mb-0">
             Read level-adapted German passages, inspect vocabulary definitions, and answer comprehension questions.
-          </small>
+          </p>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 flex-wrap">
           {/* Level Switcher */}
           <select
             className="form-select form-select-sm"
             style={{ width: '110px' }}
+            aria-label="Filter reading exercises by CEFR level"
             value={level}
             onChange={(e) => setLevel(e.target.value)}
           >
@@ -288,116 +291,134 @@ export default function PracticeReadingPage({ currentLevel }) {
           </Card>
 
           {/* Interactive Vocabulary Lookup Card */}
-          <Card title="Vocabulary Lookup" icon="bi-translate">
-            {selectedWord ? (
-              <div>
-                <div className="d-flex align-items-center justify-content-between mb-2">
-                  <h6 className="fw-bold text-primary mb-0">
-                    {selectedWord.article ? `${selectedWord.article} ` : ''}
-                    {selectedWord.word}
-                  </h6>
-                  {selectedWord.part_of_speech && (
-                    <span className="badge bg-light text-secondary border small">
-                      {selectedWord.part_of_speech}
-                    </span>
-                  )}
-                </div>
-                <p className="small text-dark bg-light p-2 rounded border mb-3">
-                  <strong>Meaning:</strong> {selectedWord.meaning_en}
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-outline-primary btn-sm w-100"
-                  onClick={handleSaveToVocabDeck}
-                  disabled={savingVocab}
+          <Tilt3DCard maxTilt={4} lift={-2}>
+            <Card title="Vocabulary Lookup" icon="bi-translate">
+              {selectedWord ? (
+                <motion.div
+                  key={selectedWord.word}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, ease: easeArchitectural }}
                 >
-                  <i className="bi bi-bookmark-plus me-1"></i>
-                  {savingVocab ? 'Saving...' : 'Add to Vocabulary Deck'}
-                </button>
-              </div>
-            ) : (
-              <p className="text-muted small mb-0 text-center py-2">
-                Click any word in the German text to inspect its English definition and add to your deck.
-              </p>
-            )}
-          </Card>
+                  <div className="d-flex align-items-center justify-content-between mb-2">
+                    <h6 className="fw-bold text-primary mb-0">
+                      {selectedWord.article ? `${selectedWord.article} ` : ''}
+                      {selectedWord.word}
+                    </h6>
+                    {selectedWord.part_of_speech && (
+                      <span className="badge bg-light text-secondary border small">
+                        {selectedWord.part_of_speech}
+                      </span>
+                    )}
+                  </div>
+                  <p className="small text-dark bg-light p-2 rounded border mb-3">
+                    <strong>Meaning:</strong> {selectedWord.meaning_en}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-outline-primary btn-sm w-100"
+                    onClick={handleSaveToVocabDeck}
+                    disabled={savingVocab}
+                  >
+                    <i className="bi bi-bookmark-plus me-1"></i>
+                    {savingVocab ? 'Saving...' : 'Add to Vocabulary Deck'}
+                  </button>
+                </motion.div>
+              ) : (
+                <p className="text-muted small mb-0 text-center py-2">
+                  Click any word in the German text to inspect its English definition and add to your deck.
+                </p>
+              )}
+            </Card>
+          </Tilt3DCard>
         </div>
 
         {/* Right Column: Active Reading Passage & Comprehension Questions */}
         <div className="col-lg-8 col-xl-9">
           {loadingExercise ? (
-            <div className="card shadow-sm border-0 p-5 text-center">
+            <div className="card stat-card p-5 text-center">
               <LoadingState message="Loading reading text..." />
             </div>
           ) : currentExercise ? (
-            <div className="d-flex flex-column gap-3">
-              {/* Reading Passage Card */}
-              <div className="card shadow-sm border-0 bg-white">
-                <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <div>
-                    <h5 className="fw-bold mb-0 text-dark">
-                      <i className="bi bi-file-earmark-text text-primary me-2"></i>
-                      {currentExercise.title}
-                    </h5>
-                    <div className="d-flex gap-2 mt-1">
-                      <span className="badge bg-primary-subtle text-primary">{currentExercise.cefr_level}</span>
-                      <span className="badge bg-secondary-subtle text-secondary">{currentExercise.topic}</span>
-                      <span className="badge bg-light text-dark border">{currentExercise.difficulty}</span>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentExercise.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.26, ease: easeArchitectural }}
+                className="d-flex flex-column gap-3"
+              >
+                {/* Reading Passage Card */}
+                <div className="card stat-card">
+                  <div className="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                      <h5 className="fw-bold mb-0 text-dark">
+                        <i className="bi bi-file-earmark-text text-primary me-2"></i>
+                        {currentExercise.title}
+                      </h5>
+                      <div className="d-flex gap-2 mt-1">
+                        <span className="badge bg-primary-subtle text-primary">{currentExercise.cefr_level}</span>
+                        <span className="badge bg-secondary-subtle text-secondary">{currentExercise.topic}</span>
+                        <span className="badge bg-light text-dark border">{currentExercise.difficulty}</span>
+                      </div>
                     </div>
                   </div>
 
-                </div>
+                  <div className="card-body p-4">
+                    {/* German Passage */}
+                    <div className="p-3 bg-light rounded border mb-3" style={{ fontSize: '1.08rem', lineHeight: '1.8' }}>
+                      {renderInteractivePassage(currentExercise.passage_de)}
+                    </div>
 
-                <div className="card-body p-4">
-                  {/* German Passage */}
-                  <div className="p-3 bg-light rounded border mb-3" style={{ fontSize: '1.08rem', lineHeight: '1.8' }}>
-                    {renderInteractivePassage(currentExercise.passage_de)}
-                  </div>
+                    <div className="d-flex justify-content-between align-items-center small text-muted">
+                      <span>
+                        <i className="bi bi-hand-index-thumb me-1 text-primary"></i>
+                        Tip: Click highlighted words to inspect English vocabulary hints.
+                      </span>
 
-                  <div className="d-flex justify-content-between align-items-center small text-muted">
-                    <span>
-                      <i className="bi bi-hand-index-thumb me-1 text-primary"></i>
-                      Tip: Click highlighted words to inspect English vocabulary hints.
-                    </span>
+                      {/* Translation reveal toggle (available after attempt or on demand) */}
+                      {result && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-link text-decoration-none p-0"
+                          onClick={() => setShowTranslation(!showTranslation)}
+                        >
+                          <i className={`bi ${showTranslation ? 'bi-eye-slash' : 'bi-eye'} me-1`}></i>
+                          {showTranslation ? 'Hide English Translation' : 'Reveal English Translation'}
+                        </button>
+                      )}
+                    </div>
 
-                    {/* Translation reveal toggle (available after attempt or on demand) */}
-                    {result && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-link text-decoration-none p-0"
-                        onClick={() => setShowTranslation(!showTranslation)}
+                    {/* Revealed Translation */}
+                    {showTranslation && result && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        className="alert alert-info mt-3 p-3 small mb-0 rounded"
                       >
-                        <i className={`bi ${showTranslation ? 'bi-eye-slash' : 'bi-eye'} me-1`}></i>
-                        {showTranslation ? 'Hide English Translation' : 'Reveal English Translation'}
-                      </button>
+                        <strong className="d-block mb-1 text-primary">
+                          <i className="bi bi-translate me-1"></i> English Translation:
+                        </strong>
+                        <div style={{ whiteSpace: 'pre-wrap' }}>{result.translation_en}</div>
+                      </motion.div>
                     )}
                   </div>
-
-                  {/* Revealed Translation */}
-                  {showTranslation && result && (
-                    <div className="alert alert-info mt-3 p-3 small mb-0 rounded">
-                      <strong className="d-block mb-1 text-primary">
-                        <i className="bi bi-translate me-1"></i> English Translation:
-                      </strong>
-                      <div style={{ whiteSpace: 'pre-wrap' }}>{result.translation_en}</div>
-                    </div>
-                  )}
                 </div>
-              </div>
 
-              {/* Comprehension Questions Card */}
-              <div className="card shadow-sm border-0 bg-white">
-                <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
-                  <h6 className="fw-bold mb-0 text-dark">
-                    <i className="bi bi-patch-question-fill text-primary me-2"></i>
-                    Comprehension Questions ({currentExercise.questions.length})
-                  </h6>
-                  {result && (
-                    <span className={`badge ${result.score >= 70 ? 'bg-success' : 'bg-warning text-dark'} fs-6`}>
-                      Score: {result.score}%
-                    </span>
-                  )}
-                </div>
+                {/* Comprehension Questions Card */}
+                <div className="card stat-card">
+                  <div className="card-header py-3 d-flex justify-content-between align-items-center">
+                    <h6 className="fw-bold mb-0 text-dark">
+                      <i className="bi bi-patch-question-fill text-primary me-2"></i>
+                      Comprehension Questions ({currentExercise.questions.length})
+                    </h6>
+                    {result && (
+                      <span className={`badge ${result.score >= 70 ? 'bg-success' : 'bg-warning text-dark'} fs-6`}>
+                        Score: {result.score}%
+                      </span>
+                    )}
+                  </div>
 
                 <div className="card-body p-4">
                   {/* Result Feedback Banner */}
@@ -551,9 +572,10 @@ export default function PracticeReadingPage({ currentLevel }) {
                   </form>
                 </div>
               </div>
-            </div>
+              </motion.div>
+            </AnimatePresence>
           ) : (
-            <div className="card shadow-sm border-0 p-5 text-center text-muted">
+            <div className="card stat-card p-5 text-center text-muted">
               Select a reading exercise from the list to begin practice.
             </div>
           )}

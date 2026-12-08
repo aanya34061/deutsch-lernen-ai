@@ -31,20 +31,19 @@ export const authenticate = async (endpoint, credentials) => {
   csrfToken = result.csrf_token;
   return result;
 };
-export const logout = async () => {
-  await api.post('/auth/logout');
-  csrfToken = null;
-};
-
 export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
 export const startGoogleAuth = async (redirectTo = '/') => {
   const redirectUri = `${window.location.origin}/auth/google/callback`;
   return (await api.post('/auth/google/start', { redirect_to: redirectTo, redirect_uri: redirectUri })).data;
 };
-export const completeGoogleAuth = async ({ code, state, error }) => {
-  const result = (await api.post('/auth/google/callback', { code, state, error })).data;
+export const completeGoogleAuth = async (payload) => {
+  const result = (await api.post('/auth/google/callback', payload)).data;
   csrfToken = result.csrf_token;
   return result;
+};
+export const logout = async () => {
+  await api.post('/auth/logout');
+  csrfToken = null;
 };
 
 export const getHealth = async () => {
@@ -75,6 +74,7 @@ export const createSubscriptionOrder = async (country_code, quote_id) => (await 
 export const verifyRazorpayPayment = async (payload) => (await api.post('/subscription/razorpay/verify', payload)).data;
 export const capturePayPalOrder = async (order_id) => (await api.post('/subscription/paypal/capture', { order_id }, { timeout: 30000 })).data;
 export const getOwnPayment = async (paymentId) => (await api.get(`/subscription/payments/${paymentId}`)).data;
+export const getOwnPaymentStatus = async (paymentId, timeoutMs = 8000) => (await api.get(`/subscription/payments/${paymentId}/status`, { timeout: Math.min(8000, timeoutMs) })).data;
 export const cancelOwnPayment = async (paymentId) => (await api.post(`/subscription/payments/${paymentId}/cancel`)).data;
 export const getAdminSubscriptionOverview = async () => (await api.get('/subscription/admin/overview')).data;
 export const getAdminSubscribers = async (params = {}) => (await api.get('/subscription/admin/subscribers', { params })).data;
@@ -247,6 +247,56 @@ export const deleteVocabulary = async (vocabId) => {
 
 export const extractVocabularyFromMaterial = async (reqData) => {
   const response = await api.post('/vocabulary/extract-from-material', reqData);
+  return response.data;
+};
+
+export const getVocabularyCatalogSummary = async () => {
+  const response = await api.get('/vocabulary/library/summary');
+  return response.data;
+};
+
+export const getVocabularyCatalog = async (params = {}) => {
+  const response = await api.get('/vocabulary/library', { params });
+  return response.data;
+};
+
+export const getVocabularyRevision = async (params = {}) => {
+  const response = await api.get('/vocabulary/library/revision', { params });
+  return response.data;
+};
+
+export const getVocabularyCatalogEntry = async (entryId) => {
+  const response = await api.get(`/vocabulary/library/${entryId}`);
+  return response.data;
+};
+
+export const updateVocabularyCatalogProgress = async (entryId, data) => {
+  const response = await api.patch(`/vocabulary/library/${entryId}/progress`, data);
+  return response.data;
+};
+
+export const submitVocabularyReview = async (entryId, correct) => {
+  const response = await api.post(`/vocabulary/library/${entryId}/review`, { correct });
+  return response.data;
+};
+
+export const getAdminVocabularyCatalog = async (params = {}) => {
+  const response = await api.get('/vocabulary/admin/catalog', { params });
+  return response.data;
+};
+
+export const previewAdminVocabularyImport = async (data) => {
+  const response = await api.post('/vocabulary/admin/import/preview', data);
+  return response.data;
+};
+
+export const importAdminVocabulary = async (data) => {
+  const response = await api.post('/vocabulary/admin/import', data);
+  return response.data;
+};
+
+export const updateAdminVocabularyEntry = async (entryId, data) => {
+  const response = await api.patch(`/vocabulary/admin/catalog/${entryId}`, data);
   return response.data;
 };
 

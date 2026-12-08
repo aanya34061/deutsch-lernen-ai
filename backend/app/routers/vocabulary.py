@@ -1,4 +1,5 @@
 from typing import Optional, List
+from datetime import datetime, timezone
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, Query, status
 from app.models.vocabulary import (
@@ -7,10 +8,13 @@ from app.models.vocabulary import (
     VocabularyUpdate,
     VocabularyResponse,
     ExtractVocabularyResponse
+    , VocabularyCatalogEntryInput, VocabularyCatalogProgressUpdate, VocabularyReviewSubmission
 )
 from app.services.vocabulary_service import VocabularyService
+from app.services.vocabulary_catalog_service import VocabularyCatalogService
 from app.database import get_db
-from app.security import current_user_id
+from app.security import current_user_id, current_user
+from app.config import settings
 from bson import ObjectId
 
 router = APIRouter(prefix="/vocabulary", tags=["Vocabulary Management"])
@@ -18,6 +22,136 @@ router = APIRouter(prefix="/vocabulary", tags=["Vocabulary Management"])
 class ExtractFromMaterialRequest(BaseModel):
     material_id: Optional[str] = None
     text: Optional[str] = None
+
+class CatalogImportRequest(BaseModel):
+    entries: List[VocabularyCatalogEntryInput]
+    update_existing: bool = False
+
+def _require_admin():
+    if current_user().get("username", "").lower() not in settings.admin_username_list:
+        raise HTTPException(status_code=403, detail="Admin access is required.")
+
+@router.get("/library/summary")
+async def vocabulary_library_summary():
+    return await VocabularyCatalogService.summary()
+
+@router.get("/library")
+async def vocabulary_library(
+    level: Optional[str] = Query(None, pattern="^(A1|A2|B1)$"),
+    topic: Optional[str] = None,
+    word_type: Optional[str] = None,
+    status: Optional[str] = Query(None, pattern="^(new|learning|learned|needs_revision)$"),
+    favorite: Optional[bool] = None,
+    search: Optional[str] = None,
+    sort: str = Query("alphabetical", pattern="^(alphabetical|recent)$"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(40, ge=1, le=100),
+):
+    return await VocabularyCatalogService.list_entries(
+        level=level, topic=topic, word_type=word_type, status=status,
+        favorite=favorite, search=search, sort=sort, offset=offset, limit=limit,
+    )
+
+@router.get("/library/revision")
+async def vocabulary_revision(
+    level: Optional[str] = Query(None, pattern="^(A1|A2|B1)$"),
+    offset: int = Query(0, ge=0), limit: int = Query(40, ge=1, le=100),
+):
+    return await VocabularyCatalogService.list_entries(level=level, due_only=True, offset=offset, limit=limit)
+
+@router.get("/library/{entry_id}")
+async def vocabulary_library_detail(entry_id: str):
+    entry = await VocabularyCatalogService.get_entry(entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return entry
+
+@router.patch("/library/{entry_id}/progress")
+async def update_vocabulary_library_progress(entry_id: str, body: VocabularyCatalogProgressUpdate):
+    if body.status == "learned":
+        raise HTTPException(status_code=422, detail="A word is marked learned after five consecutive correct reviews.")
+    entry = await VocabularyCatalogService.update_progress(entry_id, status=body.status, favorite=body.favorite)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return entry
+
+@router.post("/library/{entry_id}/review")
+async def submit_vocabulary_review(entry_id: str, body: VocabularyReviewSubmission):
+    entry = await VocabularyCatalogService.submit_review(entry_id, body.correct)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    return entry
+
+@router.get("/admin/catalog")
+async def admin_vocabulary_catalog(
+    level: Optional[str] = Query(None, pattern="^(A1|A2|B1)$"), topic: Optional[str] = None,
+    search: Optional[str] = None, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+):
+    _require_admin()
+    return await VocabularyCatalogService.admin_list(level=level, topic=topic, search=search, offset=offset, limit=limit)
+
+@router.patch("/admin/catalog/{entry_id}")
+async def update_admin_vocabulary_entry(entry_id: str, body: VocabularyCatalogEntryInput):
+    _require_admin()
+    db = get_db()
+    query = {"_id": ObjectId(entry_id)} if ObjectId.is_valid(entry_id) else {"canonical_word": entry_id}
+    existing = await db.vocabulary_catalog.find_one(query)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Vocabulary entry not found.")
+    data = body.model_dump(exclude_none=True)
+    data["canonical_word"] = f"{(data.get('article') or '').casefold()}:{(data.get('base_word') or data['word']).strip().casefold()}"
+    data["updated_at"] = datetime.now(timezone.utc)
+    data["is_manually_edited"] = True
+    await db.vocabulary_catalog.update_one({"_id": existing["_id"]}, {"$set": data})
+    updated = await db.vocabulary_catalog.find_one({"_id": existing["_id"]})
+    updated["id"] = str(updated.pop("_id"))
+    return updated
+
+@router.post("/admin/import/preview")
+async def preview_vocabulary_import(body: CatalogImportRequest):
+    _require_admin()
+    db = get_db()
+    seen = set()
+    duplicates = []
+    valid = []
+    for entry in body.entries:
+        data = entry.model_dump(exclude_none=True)
+        canonical = f"{(data.get('article') or '').casefold()}:{(data.get('base_word') or data['word']).strip().casefold()}"
+        if canonical in seen:
+            duplicates.append({"word": data["word"], "reason": "duplicate_in_upload"})
+            continue
+        seen.add(canonical)
+        existing = await db.vocabulary_catalog.find_one({"canonical_word": canonical}, {"_id": 1, "levels": 1})
+        if existing and not body.update_existing:
+            duplicates.append({"word": data["word"], "reason": "already_exists", "existing_levels": existing.get("levels", [])})
+            continue
+        data["canonical_word"] = canonical
+        valid.append(data)
+    return {"valid_count": len(valid), "duplicate_count": len(duplicates), "entries": valid, "duplicates": duplicates}
+
+@router.post("/admin/import")
+async def import_vocabulary_catalog(body: CatalogImportRequest):
+    _require_admin()
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    inserted = updated = duplicates = 0
+    seen = set()
+    for entry in body.entries:
+        data = entry.model_dump(exclude_none=True)
+        canonical = f"{(data.get('article') or '').casefold()}:{(data.get('base_word') or data['word']).strip().casefold()}"
+        if canonical in seen:
+            duplicates += 1
+            continue
+        seen.add(canonical)
+        old = await db.vocabulary_catalog.find_one({"canonical_word": canonical})
+        if old and not body.update_existing:
+            duplicates += 1
+            continue
+        data.update({"canonical_word": canonical, "created_at": old.get("created_at", now) if old else now, "updated_at": now})
+        await db.vocabulary_catalog.update_one({"canonical_word": canonical}, {"$set": data}, upsert=True)
+        if old: updated += 1
+        else: inserted += 1
+    return {"inserted": inserted, "updated": updated, "duplicates_skipped": duplicates, "total_received": len(body.entries)}
 
 @router.get("", response_model=List[VocabularyResponse])
 async def list_vocabulary(

@@ -12,11 +12,11 @@ export default function Navbar({
   const isConnected = healthStatus?.database?.status === 'connected';
 
   return (
-    <nav className="navbar navbar-expand navbar-light bg-white border-bottom px-3 py-2 sticky-top">
+    <nav className="navbar navbar-expand app-header">
       <div className="container-fluid p-0">
-        <span className="navbar-brand fw-bold d-flex align-items-center gap-2 mb-0 text-primary">
-          <span className="fs-4">🇩🇪</span>
-          <span>DeutschLernen AI</span>
+        <span className="app-header-brand mb-0">
+          <span className="app-header-mark">DL</span>
+          <span><strong>DeutschLernen AI</strong></span>
         </span>
 
         <div className="d-flex align-items-center gap-3 ms-auto">

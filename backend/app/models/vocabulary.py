@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict, model_validator, computed_field
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Literal
+from datetime import datetime
 
 class VocabularyBase(BaseModel):
     word: str
@@ -81,3 +82,44 @@ class ExtractVocabularyResponse(BaseModel):
     total_found: int
     material_id: Optional[str] = None
     material_title: Optional[str] = None
+
+
+class VocabularyCatalogProgressUpdate(BaseModel):
+    status: Optional[Literal["new", "learning", "learned", "needs_revision"]] = None
+    favorite: Optional[bool] = None
+
+
+class VocabularyReviewSubmission(BaseModel):
+    correct: bool
+
+
+class VocabularyCatalogEntryInput(BaseModel):
+    word: str
+    base_word: Optional[str] = None
+    article: Optional[str] = None
+    plural: Optional[str] = None
+    meaning_en: str
+    meaning_hi: Optional[str] = None
+    word_type: str = "other"
+    levels: List[str] = Field(min_length=1)
+    topics: List[str] = Field(min_length=1)
+    example_de: Optional[str] = None
+    example_en: Optional[str] = None
+    verb_forms: Optional[dict] = None
+    adjective_forms: Optional[dict] = None
+    grammar: Optional[dict] = None
+    source: str = "supplementary"
+    source_url: Optional[str] = None
+    source_pages: Optional[List[int]] = None
+    review_required: bool = False
+    status: Literal["published", "draft", "unpublished"] = "published"
+
+    @model_validator(mode="after")
+    def validate_entry(self):
+        if not self.word.strip() or not self.meaning_en.strip():
+            raise ValueError("German word and English meaning are required")
+        if any(level not in {"A1", "A2", "B1"} for level in self.levels):
+            raise ValueError("Vocabulary catalog levels must be A1, A2, or B1")
+        if self.article and self.article not in {"der", "die", "das"}:
+            raise ValueError("Noun article must be der, die, or das")
+        return self

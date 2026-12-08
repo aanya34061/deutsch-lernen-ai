@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import AlertMessage from '../components/AlertMessage';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import ThreeHeroScene from '../components/ui/LazyThreeHeroScene';
+import ThemeToggle from '../components/ui/ThemeToggle';
+import { Tilt3DCard, easeArchitectural } from '../components/ui/MotionPrimitives';
 import {
   authenticate,
   completeGoogleAuth,
@@ -111,7 +115,7 @@ export default function AuthPage({ onAuthenticated }) {
         if (!active) return;
         const targetPath = sanitizeRedirectPath(user?.redirect_to);
         setGoogleBusy(false);
-        setSuccessMessage('Signed in with Google! Redirecting to your dashboard…');
+        setSuccessMessage('Signed in with Google. Redirecting to your workspace…');
         redirectTimer = window.setTimeout(() => {
           if (!active) return;
           navigate(targetPath, { replace: true });
@@ -199,15 +203,18 @@ export default function AuthPage({ onAuthenticated }) {
   if (isCallbackRoute) {
     return (
       <main className="container min-vh-100 d-flex align-items-center justify-content-center py-4">
-        <section className="card shadow-sm border-0" style={{ width: '100%', maxWidth: 420 }}>
+        <section className="card auth-card">
           <div className="card-body p-4 text-center">
-            <h1 className="h4 fw-bold mb-2">🇩🇪 DeutschLernen AI</h1>
+            <div className="d-inline-flex align-items-center gap-2 mb-3">
+              <span className="brand-cube-mark" style={{ width: 34, height: 34, fontSize: '0.82rem' }}>DL</span>
+              <h1 className="h5 fw-bold mb-0">DeutschLernen AI</h1>
+            </div>
             {successMessage ? (
               <AlertMessage type="success" message={successMessage} />
             ) : (
               <div className="py-3">
                 <div className="spinner-border text-primary mb-3" role="status" aria-hidden="true" />
-                <p className="text-muted mb-0">Completing Google sign-in…</p>
+                <p className="text-muted mb-0">Completing Google authentication…</p>
               </div>
             )}
           </div>
@@ -217,97 +224,177 @@ export default function AuthPage({ onAuthenticated }) {
   }
 
   return (
-    <main className="container min-vh-100 d-flex align-items-center justify-content-center py-4">
-      <section className="card shadow-sm border-0" style={{ width: '100%', maxWidth: 420 }}>
-        <div className="card-body p-4">
-          <h1 className="h4 fw-bold mb-1">🇩🇪 DeutschLernen AI</h1>
-          <p className="text-muted mb-4">
-            {mode === 'login' ? 'Sign in to continue learning.' : 'Create your learner account.'}
+    <div className="auth-split-shell">
+      {/* Left Interactive 3D Architectural Showcase */}
+      <section className="auth-showcase-pane">
+        <ThreeHeroScene variant="auth" />
+        <div className="position-relative" style={{ zIndex: 2 }}>
+          <div className="d-inline-flex align-items-center gap-2">
+            <span className="brand-cube-mark">DL</span>
+            <span className="fw-bold tracking-tight">DeutschLernen AI</span>
+          </div>
+        </div>
+
+        <motion.div
+          className="auth-showcase-content"
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: easeArchitectural }}
+        >
+          <span className="dashboard-level-badge">
+            <i className="bi bi-cpu-fill" /> CEFR A1–C2 LANGUAGE ENGINE
+          </span>
+          <h2>Precision German mastery, engineered for focus.</h2>
+          <p>
+            Structured A1–B1 curriculum, Goethe-format mock examinations, spaced-repetition vocabulary, and an AI tutor grounded in your personal study library.
           </p>
-
-          {successMessage && <AlertMessage type="success" message={successMessage} />}
-          {error && <AlertMessage type="danger" message={error} />}
-
-          <div className="mb-3">
-            <GoogleSignInButton
-              onClick={handleGoogleSignIn}
-              loading={googleBusy}
-              disabled={isProcessing || googleConfigLoading || !googleEnabled}
-            />
-            {!googleConfigLoading && !googleEnabled && (
-              <div className="form-text text-muted text-center mt-2">
-                Google sign-in is unavailable until server OAuth credentials are configured.
-              </div>
-            )}
+          <div className="auth-feature-pills">
+            <span className="auth-feature-pill"><i className="bi bi-award text-info" /> Goethe Exam Prep</span>
+            <span className="auth-feature-pill"><i className="bi bi-cpu text-info" /> RAG AI Tutor</span>
+            <span className="auth-feature-pill"><i className="bi bi-graph-up text-info" /> 4-Skill Analytics</span>
           </div>
+        </motion.div>
 
-          <div className="d-flex align-items-center my-3" aria-hidden="true">
-            <hr className="flex-grow-1 m-0" />
-            <span className="px-2 small text-muted text-uppercase">or</span>
-            <hr className="flex-grow-1 m-0" />
-          </div>
-
-          <form onSubmit={submit}>
-            {mode === 'register' && (
-              <div className="mb-3">
-                <label className="form-label" htmlFor="auth-name">Name</label>
-                <input
-                  id="auth-name"
-                  className="form-control"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={80}
-                  autoComplete="name"
-                  disabled={isProcessing}
-                />
-              </div>
-            )}
-            <div className="mb-3">
-              <label className="form-label" htmlFor="auth-username">Username</label>
-              <input
-                id="auth-username"
-                className="form-control"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                minLength={3}
-                maxLength={40}
-                pattern="[A-Za-z0-9_.-]+"
-                required
-                autoComplete="username"
-                disabled={isProcessing}
-              />
-            </div>
-            <div className="mb-3">
-              <label className="form-label" htmlFor="auth-password">Password</label>
-              <input
-                id="auth-password"
-                type="password"
-                className="form-control"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                minLength={12}
-                maxLength={128}
-                required
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                disabled={isProcessing}
-              />
-              {mode === 'register' && <div className="form-text">Use at least 12 characters.</div>}
-            </div>
-            <button className="btn btn-primary w-100" type="submit" disabled={isProcessing}>
-              {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
-            </button>
-          </form>
-
-          <button
-            className="btn btn-link w-100 mt-2"
-            type="button"
-            onClick={toggleMode}
-            disabled={isProcessing}
-          >
-            {mode === 'login' ? 'Create an account' : 'Already registered? Sign in'}
-          </button>
+        <div className="position-relative small text-white-50" style={{ zIndex: 2 }}>
+          Interactive 3D Workspace · Dual Light &amp; Dark Modes
         </div>
       </section>
-    </main>
+
+      {/* Right Authentication Form */}
+      <main className="auth-form-pane">
+        <div className="auth-theme-corner">
+          <ThemeToggle />
+        </div>
+
+        <motion.div
+          className="w-100 d-flex justify-content-center"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.42, ease: easeArchitectural }}
+        >
+          <Tilt3DCard maxTilt={3} lift={0} className="w-100" style={{ maxWidth: 430 }}>
+            <section className="card auth-card">
+              <div className="card-body p-4">
+                <div className="mb-4">
+                  <span className="text-uppercase fw-bold text-primary" style={{ fontSize: '0.68rem', letterSpacing: '0.12em' }}>
+                    {mode === 'login' ? 'Welcome back' : 'Get started'}
+                  </span>
+                  <h1 className="h4 fw-bold mt-1 mb-1">
+                    {mode === 'login' ? 'Sign in to your workspace' : 'Create your learner account'}
+                  </h1>
+                  <p className="text-muted small mb-0">
+                    {mode === 'login'
+                      ? 'Continue your German curriculum, mock exams, and study library.'
+                      : 'Start tracking progress across A1–C2 competencies.'}
+                  </p>
+                </div>
+
+                {successMessage && <AlertMessage type="success" message={successMessage} />}
+                {error && <AlertMessage type="danger" message={error} />}
+
+                <div className="mb-3">
+                  <GoogleSignInButton
+                    onClick={handleGoogleSignIn}
+                    loading={googleBusy}
+                    disabled={isProcessing || googleConfigLoading || !googleEnabled}
+                  />
+                  {!googleConfigLoading && !googleEnabled && (
+                    <div className="form-text text-muted text-center mt-2">
+                      Google sign-in is unavailable until server OAuth credentials are configured.
+                    </div>
+                  )}
+                </div>
+
+                <div className="d-flex align-items-center my-3" aria-hidden="true">
+                  <hr className="flex-grow-1 m-0" />
+                  <span className="px-2 small text-muted text-uppercase" style={{ fontSize: '0.7rem', letterSpacing: '0.1em' }}>or</span>
+                  <hr className="flex-grow-1 m-0" />
+                </div>
+
+                <form onSubmit={submit}>
+                  <AnimatePresence initial={false}>
+                    {mode === 'register' && (
+                      <motion.div
+                        key="register-name"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.22 }}
+                        className="mb-3 overflow-hidden"
+                      >
+                        <label className="form-label small fw-semibold" htmlFor="auth-name">Full Name</label>
+                        <input
+                          id="auth-name"
+                          className="form-control"
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          maxLength={80}
+                          autoComplete="name"
+                          disabled={isProcessing}
+                          placeholder="e.g. Alex Weber"
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold" htmlFor="auth-username">Username</label>
+                    <input
+                      id="auth-username"
+                      className="form-control"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
+                      minLength={3}
+                      maxLength={40}
+                      pattern="[A-Za-z0-9_.-]+"
+                      required
+                      autoComplete="username"
+                      disabled={isProcessing}
+                      placeholder="username"
+                    />
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold" htmlFor="auth-password">Password</label>
+                    <input
+                      id="auth-password"
+                      type="password"
+                      className="form-control"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      minLength={12}
+                      maxLength={128}
+                      required
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      disabled={isProcessing}
+                      placeholder="••••••••••••"
+                    />
+                    {mode === 'register' && <div className="form-text">Use at least 12 characters.</div>}
+                  </div>
+
+                  <motion.button
+                    whileTap={{ scale: 0.985 }}
+                    className="btn btn-primary w-100 py-2"
+                    type="submit"
+                    disabled={isProcessing}
+                  >
+                    {busy ? 'Authenticating…' : mode === 'login' ? 'Sign in' : 'Create account'}
+                  </motion.button>
+                </form>
+
+                <button
+                  className="btn btn-link w-100 mt-2 text-decoration-none small"
+                  type="button"
+                  onClick={toggleMode}
+                  disabled={isProcessing}
+                >
+                  {mode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in'}
+                </button>
+              </div>
+            </section>
+          </Tilt3DCard>
+        </motion.div>
+      </main>
+    </div>
   );
 }

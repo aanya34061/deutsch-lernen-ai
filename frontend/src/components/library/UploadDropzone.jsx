@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { uploadMaterial } from '../../services/api';
 
-const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.jpg', '.jpeg', '.png'];
+const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.gif', '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.opus', '.amr', '.wma', '.mp4', '.m4v', '.mov', '.mkv', '.avi', '.mpeg', '.mpg', '.3gp', '.3g2', '.ts', '.webm'];
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 25;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
@@ -40,10 +40,6 @@ export default function UploadDropzone({ onUploadSuccess, onError }) {
       all.findIndex((candidate) => candidate.name === item.name && candidate.size === item.size && candidate.lastModified === item.lastModified) === index
     );
 
-    if (uniqueFiles.length > 1 && uniqueFiles.some((item) => !/\.(jpe?g|png)$/i.test(item.name))) {
-      onError('Select multiple pictures together, or upload a single PDF, DOCX, or TXT file.');
-      return;
-    }
     setFiles(uniqueFiles);
     const previousAutoTitle = files.length === 1 ? files[0].name.replace(/\.[^/.]+$/, '') : '';
     if (uniqueFiles.length > 1 && title && title === previousAutoTitle) {
@@ -140,7 +136,7 @@ export default function UploadDropzone({ onUploadSuccess, onError }) {
           Upload a file
         </h5>
         <p className="text-muted small mb-4">
-          Upload one PDF, DOCX, or TXT file, or select several handwritten note pictures (.png, .jpg) together.
+          Upload PDFs, documents, images, audio, or video. You can select multiple files together.
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -157,7 +153,7 @@ export default function UploadDropzone({ onUploadSuccess, onError }) {
               ref={fileInputRef}
               type="file"
               className="d-none"
-              accept=".pdf,.docx,.txt,.jpg,.jpeg,.png"
+              accept={SUPPORTED_EXTENSIONS.join(',')}
               multiple
               onClick={(event) => event.stopPropagation()}
               onChange={handleFileChange}

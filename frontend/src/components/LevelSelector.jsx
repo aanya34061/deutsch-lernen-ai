@@ -5,7 +5,7 @@ export default function LevelSelector({
   onLevelChange,
   disabled = false,
   compact = true,
-  levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+  levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'],
 }) {
   if (compact) {
     return (
@@ -15,8 +15,8 @@ export default function LevelSelector({
         </label>
         <select
           id="cefr-select"
-          className="form-select form-select-sm fw-bold border-primary text-primary"
-          style={{ width: '80px', cursor: 'pointer' }}
+          className="form-select form-select-sm fw-bold"
+          style={{ width: '78px', cursor: 'pointer' }}
           value={currentLevel}
           onChange={(e) => onLevelChange(e.target.value)}
           disabled={disabled}
@@ -24,7 +24,7 @@ export default function LevelSelector({
         >
           {levels.map((lvl) => (
             <option key={lvl} value={lvl}>
-              {lvl} {lvl === 'A1' ? '★' : ''}
+              {lvl}
             </option>
           ))}
         </select>
@@ -36,7 +36,6 @@ export default function LevelSelector({
     <div className="d-flex flex-wrap gap-2">
       {levels.map((lvl) => {
         const isActive = currentLevel === lvl;
-        const isA1 = lvl === 'A1';
         return (
           <button
             key={lvl}
@@ -49,7 +48,7 @@ export default function LevelSelector({
             onClick={() => onLevelChange(lvl)}
             disabled={disabled}
           >
-            {lvl} {isA1 && <span className="badge bg-light text-primary ms-1">Active</span>}
+            {lvl} {isActive && <span className="badge bg-primary-subtle text-primary ms-1">Active</span>}
           </button>
         );
       })}

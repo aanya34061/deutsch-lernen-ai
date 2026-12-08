@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import Card from '../components/Card';
 import LoadingState from '../components/LoadingState';
 import AlertMessage from '../components/AlertMessage';
+import { easeArchitectural } from '../components/ui/MotionPrimitives';
 import {
   getWritingPrompts,
   getWritingPrompt,
@@ -182,21 +184,22 @@ export default function PracticeWritingPage({ currentLevel }) {
   return (
     <div className="container-fluid p-0">
       {/* Header bar */}
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 pb-2 border-bottom">
+      <div className="learning-page-heading d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
         <div>
-          <div className="d-flex align-items-center gap-2">
-            <h3 className="fw-bold mb-0">Schreiben — German Writing Practice</h3>
-            <span className="badge bg-success">Phase 5</span>
-          </div>
-          <small className="text-muted">
+          <h3 className="fw-bold mb-1">
+            <i className="bi bi-pencil-square text-primary me-2" />
+            Schreiben — German Writing Practice
+          </h3>
+          <p className="text-muted mb-0">
             Write German sentences, emails, and essays with instant grammar, word order, and style evaluations.
-          </small>
+          </p>
         </div>
 
         <div className="d-flex align-items-center gap-2">
           <select
             className="form-select form-select-sm"
             style={{ width: '110px' }}
+            aria-label="Filter writing prompts by CEFR level"
             value={level}
             onChange={(e) => setLevel(e.target.value)}
           >
@@ -273,28 +276,36 @@ export default function PracticeWritingPage({ currentLevel }) {
         {/* Right Column: Prompt Instructions, Text Editor, and AI Feedback */}
         <div className="col-lg-8 col-xl-9">
           {loadingPrompt ? (
-            <div className="card shadow-sm border-0 p-5 text-center">
+            <div className="card stat-card p-5 text-center">
               <LoadingState message="Loading prompt..." />
             </div>
           ) : currentPrompt ? (
-            <div className="d-flex flex-column gap-3">
-              {/* Prompt Card */}
-              <div className="card shadow-sm border-0 bg-white">
-                <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <div>
-                    <h5 className="fw-bold mb-0 text-dark">
-                      <i className="bi bi-pencil-square text-success me-2"></i>
-                      {currentPrompt.title}
-                    </h5>
-                    <div className="d-flex gap-2 mt-1">
-                      <span className="badge bg-success-subtle text-success">{currentPrompt.cefr_level}</span>
-                      <span className="badge bg-secondary-subtle text-secondary">{currentPrompt.topic}</span>
-                      {currentPrompt.suggested_word_count && (
-                        <span className="badge bg-light text-dark border">Target: {currentPrompt.suggested_word_count}</span>
-                      )}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentPrompt.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.25, ease: easeArchitectural }}
+                className="d-flex flex-column gap-3"
+              >
+                {/* Prompt Card */}
+                <div className="card stat-card">
+                  <div className="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                      <h5 className="fw-bold mb-0 text-dark">
+                        <i className="bi bi-pencil-square text-success me-2"></i>
+                        {currentPrompt.title}
+                      </h5>
+                      <div className="d-flex gap-2 mt-1">
+                        <span className="badge bg-success-subtle text-success">{currentPrompt.cefr_level}</span>
+                        <span className="badge bg-secondary-subtle text-secondary">{currentPrompt.topic}</span>
+                        {currentPrompt.suggested_word_count && (
+                          <span className="badge bg-light text-dark border">Target: {currentPrompt.suggested_word_count}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
                 <div className="card-body p-4">
                   {/* Task Instructions Box */}
@@ -396,8 +407,13 @@ export default function PracticeWritingPage({ currentLevel }) {
 
               {/* Evaluation & Feedback Section */}
               {evaluation && (
-                <div className="card shadow-sm border-0 bg-white">
-                  <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, ease: easeArchitectural }}
+                  className="card stat-card"
+                >
+                  <div className="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div className="d-flex align-items-center gap-2">
                       <h6 className="fw-bold mb-0 text-dark">
                         <i className="bi bi-clipboard-check text-success me-2"></i>
@@ -520,7 +536,7 @@ export default function PracticeWritingPage({ currentLevel }) {
                       </button>
                     </div>
                   </div>
-                </div>
+                </motion.div>
               )}
 
               {/* Historical Submissions Accordion */}
@@ -543,9 +559,10 @@ export default function PracticeWritingPage({ currentLevel }) {
                   </div>
                 </Card>
               )}
-            </div>
+              </motion.div>
+            </AnimatePresence>
           ) : (
-            <div className="card shadow-sm border-0 p-5 text-center text-muted">
+            <div className="card stat-card p-5 text-center text-muted">
               Select a writing prompt to begin practicing.
             </div>
           )}

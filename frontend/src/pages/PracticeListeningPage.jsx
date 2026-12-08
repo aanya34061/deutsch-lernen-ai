@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import Card from '../components/Card';
 import LoadingState from '../components/LoadingState';
 import AlertMessage from '../components/AlertMessage';
 import ListeningResourceLibrary from '../components/practice/ListeningResourceLibrary';
+import { easeArchitectural } from '../components/ui/MotionPrimitives';
 import { getListeningExercises, getListeningExercise, submitListeningAnswers } from '../services/api';
 import { speakGerman, stopSpeech, hasGermanVoice, hasSpeechSynthesis } from '../utils/speech';
 
@@ -168,21 +170,22 @@ export default function PracticeListeningPage({ currentLevel }) {
   return (
     <div className="container-fluid p-0">
       {/* Header bar */}
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 pb-2 border-bottom">
+      <div className="learning-page-heading d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
         <div>
-          <div className="d-flex align-items-center gap-2">
-            <h3 className="fw-bold mb-0">Hören — German Listening Practice</h3>
-            <span className="badge bg-info text-dark">Phase 5</span>
-          </div>
-          <small className="text-muted">
+          <h3 className="fw-bold mb-1">
+            <i className="bi bi-headphones text-primary me-2" />
+            Hören — German Listening Practice
+          </h3>
+          <p className="text-muted mb-0">
             Train your listening comprehension with German dialogues, announcements, and adjustable playback speeds.
-          </small>
+          </p>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 flex-wrap">
           <select
             className="form-select form-select-sm"
             style={{ width: '110px' }}
+            aria-label="Filter listening exercises by CEFR level"
             value={level}
             onChange={(e) => setLevel(e.target.value)}
           >
@@ -269,33 +272,54 @@ export default function PracticeListeningPage({ currentLevel }) {
         {/* Right Column: Audio Player & Comprehension Questions */}
         <div className="col-lg-8 col-xl-9">
           {loadingExercise ? (
-            <div className="card shadow-sm border-0 p-5 text-center">
+            <div className="card stat-card p-5 text-center">
               <LoadingState message="Loading audio dialogue..." />
             </div>
           ) : currentExercise ? (
-            <div className="d-flex flex-column gap-3">
-              {/* Audio Player Card */}
-              <div className="card shadow-sm border-0 bg-white">
-                <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <div>
-                    <h5 className="fw-bold mb-0 text-dark">
-                      <i className="bi bi-headphones text-info me-2"></i>
-                      {currentExercise.title}
-                    </h5>
-                    <div className="d-flex gap-2 mt-1">
-                      <span className="badge bg-info-subtle text-info-emphasis">{currentExercise.cefr_level}</span>
-                      <span className="badge bg-secondary-subtle text-secondary">{currentExercise.topic}</span>
-                      <span className="badge bg-light text-dark border">{currentExercise.difficulty}</span>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentExercise.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.25, ease: easeArchitectural }}
+                className="d-flex flex-column gap-3"
+              >
+                {/* Audio Player Card */}
+                <div className="card stat-card">
+                  <div className="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                      <h5 className="fw-bold mb-0 text-dark">
+                        <i className="bi bi-headphones text-info me-2"></i>
+                        {currentExercise.title}
+                      </h5>
+                      <div className="d-flex gap-2 mt-1">
+                        <span className="badge bg-info-subtle text-info-emphasis">{currentExercise.cefr_level}</span>
+                        <span className="badge bg-secondary-subtle text-secondary">{currentExercise.topic}</span>
+                        <span className="badge bg-light text-dark border">{currentExercise.difficulty}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="card-body p-4 text-center">
-                  {/* Audio Controls Centerpiece */}
-                  <div className="p-4 bg-light rounded-3 border mb-3">
-                    <div className="mb-3">
-                      <i className={`bi ${isPlaying ? 'bi-volume-up-fill text-info animate-pulse' : 'bi-volume-up text-primary'} display-3`}></i>
-                    </div>
+                  <div className="card-body p-4 text-center">
+                    {/* Audio Controls Centerpiece */}
+                    <div className="p-4 bg-light rounded-3 border mb-3">
+                      <div className="mb-3 d-flex flex-column align-items-center gap-2">
+                        <i className={`bi ${isPlaying ? 'bi-volume-up-fill text-info' : 'bi-volume-up text-primary'} display-3`}></i>
+                        {isPlaying && (
+                          <div className="d-flex align-items-end gap-1" style={{ height: 18 }} aria-hidden="true">
+                            {[0, 1, 2, 3, 4].map((bar) => (
+                              <motion.span
+                                key={bar}
+                                className="rounded-pill bg-primary"
+                                style={{ width: 4 }}
+                                animate={{ height: [6, 18, 8, 16, 6] }}
+                                transition={{ duration: 0.9, repeat: Infinity, delay: bar * 0.12 }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
                     <div className="d-flex justify-content-center align-items-center gap-3 flex-wrap mb-3">
                       <button
@@ -421,8 +445,8 @@ export default function PracticeListeningPage({ currentLevel }) {
               </div>
 
               {/* Comprehension Questions Card */}
-              <div className="card shadow-sm border-0 bg-white">
-                <div className="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+              <div className="card stat-card">
+                <div className="card-header py-3 d-flex justify-content-between align-items-center">
                   <h6 className="fw-bold mb-0 text-dark">
                     <i className="bi bi-patch-question-fill text-info me-2"></i>
                     Listening Comprehension Questions ({currentExercise.questions.length})
@@ -567,9 +591,10 @@ export default function PracticeListeningPage({ currentLevel }) {
                   </form>
                 </div>
               </div>
-            </div>
+              </motion.div>
+            </AnimatePresence>
           ) : (
-            <div className="card shadow-sm border-0 p-5 text-center text-muted">
+            <div className="card stat-card p-5 text-center text-muted">
               Select a listening exercise to start audio playback.
             </div>
           )}

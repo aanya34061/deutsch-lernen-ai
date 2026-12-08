@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { getMaterials, getMaterialFileUrl, deleteMaterial, retryMaterialProcessing, updateMaterial } from '../services/api';
 import UploadDropzone from '../components/library/UploadDropzone';
 import AddLinkForm from '../components/library/AddLinkForm';
+import { StaggerGrid, StaggerItem, easeArchitectural } from '../components/ui/MotionPrimitives';
 
 const readableDate = (value) => value ? new Date(value).toLocaleDateString() : 'Date unavailable';
 
@@ -92,10 +94,13 @@ export default function LibraryPage({ onRefreshDashboard }) {
   };
 
   return (
-    <main className="container py-4">
-      <header className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <main className="container-fluid p-0 learner-library-page">
+      <header className="learning-page-heading d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
-          <h1 className="h3 fw-bold mb-1">My Library</h1>
+          <h1 className="h3 fw-bold mb-1">
+            <i className="bi bi-folder2-open text-primary me-2" />
+            My Library
+          </h1>
           <p className="text-muted mb-0">Your personal collection of German learning materials.</p>
         </div>
         <button className="btn btn-primary" onClick={() => setAdding((value) => !value)}>
@@ -107,17 +112,27 @@ export default function LibraryPage({ onRefreshDashboard }) {
         <span>{error}</span><button className="btn btn-sm btn-outline-danger" onClick={refresh}>Retry</button>
       </div>}
 
-      {adding && <section className="card border-0 shadow-sm mb-4">
-        <div className="card-body">
-          <div className="btn-group mb-3" role="group" aria-label="Material type">
-            <button className={`btn ${addMode === 'file' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setAddMode('file')}>Upload a file</button>
-            <button className={`btn ${addMode === 'link' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setAddMode('link')}>Add a URL</button>
-          </div>
-          {addMode === 'file'
-            ? <UploadDropzone onUploadSuccess={added} onError={setError} />
-            : <AddLinkForm onLinkAdded={added} onError={setError} />}
-        </div>
-      </section>}
+      <AnimatePresence>
+        {adding && (
+          <motion.section
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: easeArchitectural }}
+            className="card stat-card mb-4"
+          >
+            <div className="card-body">
+              <div className="btn-group mb-3" role="group" aria-label="Material type">
+                <button className={`btn ${addMode === 'file' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setAddMode('file')}>Upload a file</button>
+                <button className={`btn ${addMode === 'link' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setAddMode('link')}>Add a URL</button>
+              </div>
+              {addMode === 'file'
+                ? <UploadDropzone onUploadSuccess={added} onError={setError} />
+                : <AddLinkForm onLinkAdded={added} onError={setError} />}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
       <section aria-labelledby="materials-heading">
         <div className="d-flex align-items-center justify-content-between mb-3">
@@ -125,18 +140,18 @@ export default function LibraryPage({ onRefreshDashboard }) {
           {!loading && <button className="btn btn-sm btn-outline-secondary" onClick={refresh} aria-label="Refresh materials"><i className="bi bi-arrow-clockwise" /></button>}
         </div>
         {loading ? <p className="text-muted">Loading your materials…</p> : error ? null : materials.length === 0 ? (
-          <div className="text-center bg-light rounded-3 p-5">
+          <div className="text-center bg-light rounded-3 p-5 border">
             <h3 className="h5 fw-bold">Your library is empty.</h3>
             <p className="text-muted mb-3">Upload your German notes, documents, images, or add a learning link to get started.</p>
             <button className="btn btn-primary" onClick={() => setAdding(true)}><i className="bi bi-plus-lg me-2" />Add Material</button>
           </div>
-        ) : <div className="list-group">
+        ) : <StaggerGrid className="list-group" delay={0.03}>
           {materials.map((material) => {
             const id = material.id || material._id;
             const isLink = material.source_type === 'link';
             const aiReady = material.indexing_status === 'indexed';
             const name = material.title || material.original_filename || material.source_url || 'Untitled material';
-            return <article key={id} className="list-group-item py-3">
+            return <StaggerItem key={id}><article className="list-group-item py-3">
               <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
                 <div className="d-flex align-items-start gap-3">
                   <i className={`bi ${isLink ? 'bi-link-45deg' : 'bi-file-earmark-text'} fs-4 text-primary`} aria-hidden="true" />
@@ -165,15 +180,15 @@ export default function LibraryPage({ onRefreshDashboard }) {
                   }}>{isLink ? 'Open link' : 'Open file'} <i className="bi bi-box-arrow-up-right ms-1" /></a>
                   {material.processing_status === 'ready' && material.notes_count > 0 && <Link className="btn btn-sm btn-outline-secondary" to={`/notes?materialId=${id}`}>View Notes</Link>}
                   {material.processing_status === 'ready' && material.questions_count > 0 && <Link className="btn btn-sm btn-outline-secondary" to={`/question-bank?materialId=${id}`}>Questions</Link>}
-                  {material.file_type === 'image' && material.status === 'failed' && !material.extracted_text && <button className="btn btn-sm btn-outline-primary" onClick={() => retry(material)} disabled={retryingId === id}>{retryingId === id ? 'Retrying OCR…' : 'Retry OCR & process'}</button>}
+                  {['ready', 'failed'].includes(material.status) && !material.extracted_text && ['failed', 'uploaded'].includes(material.processing_status) && <button className="btn btn-sm btn-outline-primary" onClick={() => retry(material)} disabled={retryingId === id}>{retryingId === id ? 'Retrying…' : material.processing_status === 'failed' ? 'Retry extraction & notes' : 'Generate notes'}</button>}
                   {material.status === 'ready' && material.extracted_text && ['failed', 'uploaded'].includes(material.processing_status) && <button className="btn btn-sm btn-outline-primary" onClick={() => retry(material)} disabled={retryingId === id}>{retryingId === id ? 'Starting…' : material.processing_status === 'failed' ? 'Retry AI processing' : 'Generate notes & questions'}</button>}
                   <Link className="btn btn-sm btn-outline-primary" to={`/tutor?materialId=${id}`}>Ask AI</Link>
                   <button className="btn btn-sm btn-outline-danger" onClick={() => remove(material)} disabled={deletingId === id}>{deletingId === id ? 'Deleting…' : 'Delete'}</button>
                 </div>
               </div>
-            </article>;
+            </article></StaggerItem>;
           })}
-        </div>}
+        </StaggerGrid>}
       </section>
     </main>
   );

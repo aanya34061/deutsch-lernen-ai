@@ -1,138 +1,165 @@
 import React from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+
+const LEVEL_LABELS = {
+  A1: 'Foundational',
+  A2: 'Elementary',
+  B1: 'Intermediate',
+  B2: 'Upper Inter.',
+  C1: 'Advanced',
+  C2: 'Mastery',
+};
 
 export default function Sidebar({ currentLevel, isOpen, onClose, currentUser, subscriptionStatus }) {
+  const location = useLocation();
   const isPremium = subscriptionStatus?.is_active;
+
   const mainNav = [
-    { label: 'Dashboard', path: '/', icon: 'bi-grid-fill' },
-    { label: 'Lessons', path: '/lessons', icon: 'bi-journal-bookmark-fill', badge: 'A1-B1' },
+    { label: 'Dashboard', path: '/', icon: 'bi-grid-1x2-fill' },
+    { label: 'Lessons', path: '/lessons', icon: 'bi-journal-bookmark-fill', badge: 'A1–B1' },
     { label: 'Vocabulary', path: '/vocabulary', icon: 'bi-translate' },
     { label: 'My Library', path: '/library', icon: 'bi-folder2-open' },
     { label: 'My Notes', path: '/notes', icon: 'bi-journal-text', premium: true },
     { label: 'Question Bank', path: '/question-bank', icon: 'bi-patch-question', premium: true },
-    { label: 'German Levels', path: '/levels', icon: 'bi-bar-chart-steps', badge: 'A1-C2' },
-    { label: 'Goethe Exam Preparation', path: '/goethe-exam', icon: 'bi-patch-check', badge: 'A1-B1' },
+    { label: 'German Levels', path: '/levels', icon: 'bi-bar-chart-steps', badge: 'A1–C2' },
+    { label: 'Goethe Exam Prep', path: '/goethe-exam', icon: 'bi-award-fill', badge: 'A1–B1' },
   ];
 
   const skillNav = [
-    { label: 'Lesen (Reading)', path: '/lesen', icon: 'bi-file-earmark-text', badge: 'Skill 1' },
-    { label: 'Hören (Listening)', path: '/hoeren', icon: 'bi-headphones', badge: 'Skill 2' },
-    { label: 'Schreiben (Writing)', path: '/schreiben', icon: 'bi-pencil-square', badge: 'Skill 3' },
-    { label: 'Sprechen (Speaking)', path: '/sprechen', icon: 'bi-mic-fill', badge: 'Skill 4' },
-    { label: 'AI Tutor', path: '/tutor', icon: 'bi-robot', badge: 'RAG AI', premium: true },
+    { label: 'Lesen · Reading', path: '/lesen', icon: 'bi-file-earmark-text' },
+    { label: 'Hören · Listening', path: '/hoeren', icon: 'bi-headphones' },
+    { label: 'Schreiben · Writing', path: '/schreiben', icon: 'bi-pencil-square' },
+    { label: 'Sprechen · Speaking', path: '/sprechen', icon: 'bi-mic-fill' },
+    { label: 'AI Tutor', path: '/tutor', icon: 'bi-cpu-fill', badge: 'RAG', premium: true },
   ];
 
   const systemNav = [
     { label: 'Premium Access', path: '/subscription', icon: 'bi-gem' },
     { label: 'Progress', path: '/progress', icon: 'bi-graph-up-arrow' },
-    { label: 'Settings', path: '/settings', icon: 'bi-gear-fill' },
+    { label: 'Settings', path: '/settings', icon: 'bi-sliders' },
   ];
+
   if (currentUser?.role === 'admin') {
-    systemNav.unshift({ label: 'Goethe Mock Test Management', path: '/admin/goethe', icon: 'bi-journal-check' });
-    systemNav.unshift({ label: 'Subscription Management', path: '/admin/subscriptions', icon: 'bi-credit-card-2-front-fill' });
-    systemNav.unshift({ label: 'Admin panel', path: '/admin', icon: 'bi-shield-lock-fill' });
+    systemNav.unshift({ label: 'Vocabulary Management', path: '/admin/vocabulary', icon: 'bi-translate' });
+    systemNav.unshift({ label: 'Goethe Admin', path: '/admin/goethe', icon: 'bi-journal-check' });
+    systemNav.unshift({ label: 'Subscriptions', path: '/admin/subscriptions', icon: 'bi-credit-card-2-front-fill' });
+    systemNav.unshift({ label: 'Admin Console', path: '/admin', icon: 'bi-shield-lock-fill' });
   }
 
   const handleLinkClick = () => {
     if (onClose) onClose();
   };
 
+  const renderNavItem = (item) => {
+    const isExact = item.path === '/';
+    const isActive = isExact
+      ? location.pathname === '/'
+      : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+
+    return (
+      <NavLink
+        key={item.path}
+        to={item.path}
+        className={`nav-link ${isActive ? 'active' : ''}`}
+        end={isExact}
+        onClick={handleLinkClick}
+      >
+        {isActive && (
+          <motion.span
+            layoutId="sidebar-active-pill"
+            className="nav-link-active-bg"
+            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+          />
+        )}
+        <i className={`bi ${item.icon}`} />
+        <span className="flex-grow-1 text-truncate">{item.label}</span>
+        {item.badge && <span className="sidebar-nav-badge">{item.badge}</span>}
+        {item.premium && (
+          <i
+            className={`bi ${isPremium ? 'bi-patch-check-fill text-info' : 'bi-lock-fill'}`}
+            style={{ fontSize: '0.78rem', opacity: isPremium ? 1 : 0.65 }}
+            title={isPremium ? 'Premium active' : 'Premium feature'}
+          />
+        )}
+      </NavLink>
+    );
+  };
+
   return (
     <>
-      {/* Mobile Backdrop */}
-      {isOpen && (
-        <div
-          className="sidebar-backdrop d-lg-none"
-          onClick={onClose}
-          aria-hidden="true"
-        ></div>
-      )}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="sidebar-backdrop d-lg-none"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+        )}
+      </AnimatePresence>
 
-      {/* Sidebar Container */}
-      <aside className={`sidebar p-3 ${isOpen ? 'sidebar-open' : ''}`}>
-        {/* Mobile Header with Close button */}
+      <aside className={`sidebar ${isOpen ? 'sidebar-open' : ''}`}>
+        <Link className="sidebar-brand d-none d-lg-flex" to="/" onClick={handleLinkClick} aria-label="DeutschLernen AI home">
+          <span className="brand-cube-mark">DL</span>
+          <span className="sidebar-brand-text">
+            <strong>DeutschLernen</strong>
+            <small>AI · LANGUAGE STUDIO</small>
+          </span>
+        </Link>
+
+        {/* Mobile Header */}
         <div className="d-flex d-lg-none justify-content-between align-items-center mb-3 pb-2 border-bottom">
-          <span className="fw-bold text-primary">🇩🇪 DeutschLernen</span>
+          <div className="d-flex align-items-center gap-2">
+            <span className="brand-cube-mark" style={{ width: 30, height: 30, fontSize: '0.75rem' }}>DL</span>
+            <span className="fw-bold">DeutschLernen AI</span>
+          </div>
           <button className="btn btn-sm btn-outline-secondary" onClick={onClose} aria-label="Close sidebar">
-            <i className="bi bi-x-lg"></i>
+            <i className="bi bi-x-lg" />
           </button>
         </div>
 
-        {/* Current Active CEFR Badge */}
-        <div className="mb-3 px-2">
-          <div className="d-flex align-items-center justify-content-between p-2 rounded bg-light border">
+        {/* Active CEFR Level Card */}
+        <div className="mb-3">
+          <div className="level-glass-card">
             <div>
-              <small className="text-uppercase text-muted fw-bold d-block" style={{ fontSize: '0.7rem' }}>
-                Active Level
-              </small>
-              <strong className="text-primary">{currentLevel || 'A1'}</strong>
+              <span className="level-kicker d-block">Target Level</span>
+              <span className="level-value">{currentLevel || 'A1'}</span>
             </div>
-            <span className="badge bg-primary px-2 py-1">Foundational</span>
+            <span className="level-pill-badge">{LEVEL_LABELS[currentLevel || 'A1'] || 'CEFR'}</span>
           </div>
         </div>
 
-        {/* Main Navigation */}
+        {/* Core Navigation */}
         <div className="nav flex-column mb-3">
-          <small className="text-uppercase fw-bold text-muted px-2 mb-2" style={{ fontSize: '0.75rem' }}>
-            Core
-          </small>
-          {mainNav.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              end={item.path === '/'}
-              onClick={handleLinkClick}
-            >
-              <i className={`bi ${item.icon}`}></i>
-              <span className="flex-grow-1">{item.label}</span>
-              {item.badge && (
-                <span className="badge bg-light text-muted border small" style={{ fontSize: '0.65rem' }}>
-                  {item.badge}
-                </span>
-              )}
-              {item.premium && <i className={`bi ${isPremium ? 'bi-patch-check-fill text-warning' : 'bi-lock-fill text-muted'}`} title={isPremium ? 'Premium active' : 'Premium feature'} />}
-            </NavLink>
-          ))}
+          <span className="sidebar-section-label">Workspace</span>
+          {mainNav.map(renderNavItem)}
         </div>
 
         {/* Language Skills Navigation */}
         <div className="nav flex-column mb-3">
-          <small className="text-uppercase fw-bold text-muted px-2 mb-2" style={{ fontSize: '0.75rem' }}>
-            Language Skills
-          </small>
-          {skillNav.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              onClick={handleLinkClick}
-            >
-              <i className={`bi ${item.icon}`}></i>
-              <span className="flex-grow-1">{item.label}</span>
-              {item.badge && (
-                <span className="badge bg-light text-dark border small" style={{ fontSize: '0.65rem' }}>
-                  {item.badge}
-                </span>
-              )}
-              {item.premium && <i className={`bi ${isPremium ? 'bi-patch-check-fill text-warning' : 'bi-lock-fill text-muted'}`} title={isPremium ? 'Premium active' : 'Premium feature'} />}
-            </NavLink>
-          ))}
+          <span className="sidebar-section-label">Competencies</span>
+          {skillNav.map(renderNavItem)}
         </div>
 
-        {/* System & Analytics Navigation */}
-        <div className="nav flex-column mt-auto pt-2 border-top">
-          {systemNav.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              onClick={handleLinkClick}
-            >
-              <i className={`bi ${item.icon}`}></i>
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
+        {!isPremium && (
+          <Link to="/subscription" className="sidebar-premium-card" onClick={handleLinkClick}>
+            <span className="sidebar-premium-icon">
+              <i className="bi bi-lightning-charge-fill" />
+            </span>
+            <span className="flex-grow-1 min-width-0">
+              <strong>Upgrade to Pro</strong>
+              <small>AI Tutor, Notes &amp; Exam Bank</small>
+            </span>
+            <i className="bi bi-arrow-up-right text-muted" style={{ fontSize: '0.75rem' }} />
+          </Link>
+        )}
+
+        {/* System Navigation */}
+        <div className="nav flex-column mt-auto pt-3 border-top">
+          {systemNav.map(renderNavItem)}
         </div>
       </aside>
     </>

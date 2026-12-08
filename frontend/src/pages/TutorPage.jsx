@@ -301,6 +301,14 @@ export default function TutorPage({ currentLevel }) {
       );
     }
 
+    if (aiStatus?.provider === 'cloudflare-workers-ai' && !aiStatus?.is_ready) {
+      return (
+        <span className="badge bg-warning-subtle text-dark border border-warning" title={aiStatus?.message || 'AI availability has not been verified yet.'}>
+          {aiStatus?.configuration_valid ? 'AI service not yet verified' : 'AI service is being configured'}
+        </span>
+      );
+    }
+
     if (aiStatus?.is_ready) {
       return (
         <span
@@ -345,7 +353,7 @@ export default function TutorPage({ currentLevel }) {
     <div className="container-fluid p-0">
       {contextLoadError && <AlertMessage type="warning" message={contextLoadError} onRetry={loadInitialData} className="mb-3" />}
       {/* Header bar */}
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 pb-2 border-bottom">
+      <div className="learning-page-heading tutor-page-heading d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div>
           <div className="d-flex align-items-center gap-2">
             <h3 className="fw-bold mb-0">AI German Tutor</h3>
@@ -829,7 +837,7 @@ export default function TutorPage({ currentLevel }) {
         </div>
       )}
 
-      {/* Ollama Setup & Status Guide Modal */}
+      {/* AI Provider Status Guide Modal */}
       {showSetupModal && (
         <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <div className="modal-dialog modal-md modal-dialog-centered">

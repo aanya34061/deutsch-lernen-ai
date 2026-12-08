@@ -1,0 +1,31 @@
+User-agent: *
+Allow: /
+
+# Authenticated app areas are also protected by authentication and noindex headers.
+Disallow: /login
+Disallow: /register
+Disallow: /auth/
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /admin/
+Disallow: /library
+Disallow: /lessons
+Disallow: /vocabulary
+Disallow: /levels
+Disallow: /practice/
+Disallow: /lesen
+Disallow: /hoeren
+Disallow: /schreiben
+Disallow: /sprechen
+Disallow: /notes
+Disallow: /question-bank
+Disallow: /tutor
+Disallow: /progress
+Disallow: /settings
+Disallow: /checkout
+Disallow: /subscription
+Disallow: /payment/
+Disallow: /goethe-exam/test/
+Disallow: /goethe-exam/result/
+
+Sitemap: https://deutsch-lernen-ai.vercel.app/sitemap.xml

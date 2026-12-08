@@ -2,11 +2,11 @@ import React from 'react';
 
 export default function Card({ title, icon, badge, actions, children, className = '', headerClassName = '' }) {
   return (
-    <div className={`card stat-card bg-white ${className}`}>
+    <div className={`card stat-card ${className}`}>
       {(title || badge || actions) && (
-        <div className={`card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center ${headerClassName}`}>
+        <div className={`card-header py-3 d-flex justify-content-between align-items-center ${headerClassName}`}>
           <div className="d-flex align-items-center gap-2">
-            {icon && <i className={`bi ${icon} text-primary`}></i>}
+            {icon && <i className={`bi ${icon} text-primary`} />}
             {title && <h6 className="mb-0 fw-bold">{title}</h6>}
           </div>
           <div className="d-flex align-items-center gap-2">
