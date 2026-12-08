@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo.errors import OperationFailure, PyMongoError, ServerSelectionTimeoutError
 from app.config import settings
 
 logger = logging.getLogger("german_app.database")
@@ -110,16 +111,85 @@ class Database:
     client: Optional[AsyncIOMotorClient] = None
     db: Optional[AsyncIOMotorDatabase] = None
     index_initialization: dict[str, Any] = _new_index_status()
+    connection_diagnostic: dict[str, Any] = {"stage": "not_started", "category": "not_checked"}
 
 db_instance = Database()
+
+
+def _safe_connection_diagnostic(exc: Exception, stage: str) -> dict[str, Any]:
+    """Classify MongoDB failures without retaining or logging URI-bearing messages."""
+    diagnostic: dict[str, Any] = {
+        "stage": stage,
+        "exception": type(exc).__name__,
+        "category": "connection_error",
+    }
+    code = getattr(exc, "code", None)
+    code_name = getattr(exc, "code_name", None)
+    if isinstance(code, int):
+        diagnostic["code"] = code
+    if isinstance(code_name, str) and code_name.replace("_", "").isalnum():
+        diagnostic["code_name"] = code_name
+
+    # PyMongo's exception text can contain cluster addresses. Inspect it only in
+    # memory and publish a fixed category, never the raw message or host names.
+    signals = [str(exc)]
+    errors = getattr(exc, "errors", None)
+    if isinstance(errors, dict):
+        signals.extend(str(error) for error in errors.values())
+    message = " ".join(signals).lower()
+    if isinstance(exc, OperationFailure) or code in {18, 8000}:
+        diagnostic["category"] = "authentication_or_atlas_policy_rejected"
+    elif isinstance(exc, ServerSelectionTimeoutError):
+        if any(marker in message for marker in ("querysrv", "dns", "name resolution", "getaddrinfo", "srv lookup")):
+            diagnostic["category"] = "dns_resolution_failed"
+        elif any(marker in message for marker in ("ssl", "tls", "certificate", "handshake")):
+            diagnostic["category"] = "tls_handshake_failed"
+        elif any(marker in message for marker in ("timed out", "timeout", "network is unreachable", "no route to host", "connection refused")):
+            diagnostic["category"] = "network_timeout_or_atlas_ip_access_list"
+        else:
+            diagnostic["category"] = "server_selection_timeout"
+    elif isinstance(exc, PyMongoError):
+        diagnostic["category"] = "mongodb_driver_error"
+    return diagnostic
 
 async def connect_to_mongo():
     logger.info("Connecting to MongoDB...")
     stage = "client_initialization"
+    client: Optional[AsyncIOMotorClient] = None
+
+    # Reuse the module-level client in warm serverless workers. A ping checks
+    # that a cached pool is still usable before we rely on it for this lifespan.
+    if db_instance.client is not None and db_instance.db is not None:
+        try:
+            stage = "cached_client_ping"
+            await db_instance.client.admin.command("ping")
+            db_instance.connection_diagnostic = {"stage": "ready", "category": "none"}
+            if db_instance.index_initialization.get("status") != "initialized":
+                await init_db_indexes()
+            logger.info("Reusing cached MongoDB connection pool.")
+            return
+        except Exception as exc:
+            db_instance.connection_diagnostic = _safe_connection_diagnostic(exc, stage)
+            logger.warning(
+                "Cached MongoDB connection is unavailable (stage=%s category=%s).",
+                stage,
+                db_instance.connection_diagnostic["category"],
+            )
+            try:
+                db_instance.client.close()
+            except Exception:
+                pass
+            db_instance.client = None
+            db_instance.db = None
+
     try:
         client = AsyncIOMotorClient(
             settings.MONGODB_URI,
-            serverSelectionTimeoutMS=3000
+            serverSelectionTimeoutMS=8000,
+            connectTimeoutMS=4000,
+            maxPoolSize=10,
+            minPoolSize=0,
+            maxIdleTimeMS=60000,
         )
         # Verify connection
         stage = "authentication_and_ping"
@@ -127,6 +197,7 @@ async def connect_to_mongo():
         stage = "database_selection"
         db_instance.client = client
         db_instance.db = client[settings.MONGODB_DB_NAME]
+        db_instance.connection_diagnostic = {"stage": "ready", "category": "none"}
         logger.info(f"Successfully connected to MongoDB database: {settings.MONGODB_DB_NAME}")
         stage = "index_initialization"
         await init_db_indexes()
@@ -137,19 +208,22 @@ async def connect_to_mongo():
         await seed_practice_data_if_empty()
         await seed_goethe_mock_tests()
     except Exception as e:
+        diagnostic = _safe_connection_diagnostic(e, stage)
+        db_instance.connection_diagnostic = diagnostic
         db_instance.client = None
         db_instance.db = None
-        # MongoDB exception messages can contain connection details. Log only
-        # the safe failure stage and server error code/name for diagnosis.
-        error_code = getattr(e, "code", None)
-        error_name = getattr(e, "code_name", None)
-        if not isinstance(error_code, int):
-            error_code = None
-        if not isinstance(error_name, str) or not error_name.replace("_", "").isalnum():
-            error_name = None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
         logger.error(
-            "MongoDB startup failed (stage=%s exception=%s code=%s code_name=%s).",
-            stage, type(e).__name__, error_code, error_name,
+            "MongoDB startup failed (stage=%s exception=%s code=%s code_name=%s category=%s).",
+            diagnostic["stage"],
+            diagnostic["exception"],
+            diagnostic.get("code"),
+            diagnostic.get("code_name"),
+            diagnostic["category"],
         )
         if settings.APP_ENV.lower() == "production":
             raise RuntimeError("Production MongoDB connection failed; verify MONGODB_URI and network access.") from e
@@ -158,6 +232,9 @@ async def close_mongo_connection():
     if db_instance.client is not None:
         logger.info("Closing MongoDB connection...")
         db_instance.client.close()
+        db_instance.client = None
+        db_instance.db = None
+        db_instance.connection_diagnostic = {"stage": "closed", "category": "not_connected"}
         logger.info("MongoDB connection closed.")
 
 def get_db() -> AsyncIOMotorDatabase:
@@ -174,13 +251,29 @@ async def check_db_health() -> dict:
         "failures": [dict(failure) for failure in db_instance.index_initialization["failures"]],
     }
     if db_instance.client is None:
-        return {"status": "disconnected", "error": "Client not initialized", "indexes": index_status}
+        diagnostic = dict(db_instance.connection_diagnostic)
+        return {
+            "status": "disconnected",
+            "error": "MongoDB connection is not initialized",
+            "diagnostic": diagnostic,
+            "indexes": index_status,
+        }
     try:
         await db_instance.client.admin.command('ping')
         return {"status": "connected", "database": settings.MONGODB_DB_NAME, "indexes": index_status}
     except Exception as e:
-        logger.warning("MongoDB health check failed (%s).", type(e).__name__)
-        return {"status": "error", "error": "Database health check failed", "indexes": index_status}
+        diagnostic = _safe_connection_diagnostic(e, "health_ping")
+        db_instance.connection_diagnostic = diagnostic
+        logger.warning(
+            "MongoDB health check failed (exception=%s category=%s).",
+            diagnostic["exception"], diagnostic["category"],
+        )
+        return {
+            "status": "error",
+            "error": "MongoDB health check failed",
+            "diagnostic": diagnostic,
+            "indexes": index_status,
+        }
 
 async def init_db_indexes():
     """Attempt every required index and retain sanitized initialization status."""
@@ -258,7 +351,7 @@ async def hide_legacy_demo_records():
                 {"$set": {"is_seeded": True}},
             )
     except Exception as e:
-        logger.warning(f"Could not label legacy demo records: {e}")
+        logger.warning("Could not label legacy demo records (%s).", type(e).__name__)
 
 async def mark_interrupted_material_processing():
     """Make interrupted background jobs visibly retryable after an app restart."""
@@ -271,7 +364,7 @@ async def mark_interrupted_material_processing():
             }},
         )
     except Exception as e:
-        logger.warning("Could not recover interrupted material processing: %s", e)
+        logger.warning("Could not recover interrupted material processing (%s).", type(e).__name__)
 
 async def seed_initial_data_if_empty():
     """Idempotently import authored curriculum without touching learner progress."""
@@ -315,7 +408,7 @@ async def seed_initial_data_if_empty():
             len(manifest["modules"]), len(manifest["topics"]), len(manifest["lessons"]),
         )
     except Exception as e:
-        logger.exception("Could not seed authored curriculum: %s", e)
+        logger.error("Could not seed authored curriculum (%s).", type(e).__name__)
 
 async def seed_practice_data_if_empty():
     """Seeds starter reading, listening, writing, and speaking exercises if empty."""
@@ -369,7 +462,7 @@ async def seed_practice_data_if_empty():
             )
 
     except Exception as e:
-        logger.error(f"Error seeding practice data: {e}")
+        logger.error("Error seeding practice data (%s).", type(e).__name__)
 
 
 async def seed_goethe_mock_tests():

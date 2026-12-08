@@ -77,7 +77,16 @@ async def handle_runtime_error(request, exc: RuntimeError):
 
 @app.exception_handler(PyMongoError)
 async def handle_database_error(request, exc: PyMongoError):
-    logger.error("Database operation failed: %s", exc)
+    code = getattr(exc, "code", None)
+    code_name = getattr(exc, "code_name", None)
+    if not isinstance(code, int):
+        code = None
+    if not isinstance(code_name, str) or not code_name.replace("_", "").isalnum():
+        code_name = None
+    logger.error(
+        "Database operation failed (exception=%s code=%s code_name=%s).",
+        type(exc).__name__, code, code_name,
+    )
     return JSONResponse(status_code=503, content={"detail": "Database unavailable. No changes were confirmed; please retry."})
 
 # CORS configuration
