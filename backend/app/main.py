@@ -1,4 +1,6 @@
 import logging
+import os
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,7 +60,10 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     logger.info("Shutting down German Learning App API...")
-    await close_mongo_connection()
+    if os.environ.get("VERCEL", "").lower() not in {"1", "true"}:
+        await close_mongo_connection()
+    else:
+        logger.info("Leaving MongoDB pool available for warm Vercel worker reuse.")
 
 app = FastAPI(
     title="German Learning App API",
@@ -121,7 +126,15 @@ async def learner_session_middleware(request: Request, call_next):
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
         try:
-            return await call_next(request)
+            started = time.perf_counter()
+            response = await call_next(request)
+            if request.url.path == f"{API_V1_PREFIX}/subscription/orders":
+                logger.info(
+                    "Checkout endpoint completed (status=%d duration_ms=%d).",
+                    response.status_code,
+                    int((time.perf_counter() - started) * 1000),
+                )
+            return response
         finally:
             reset_request_user((user_id_token, user_token))
     return await call_next(request)

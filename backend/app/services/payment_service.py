@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import logging
+import os
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional
@@ -21,6 +23,42 @@ from app.services.subscription_service import (
 
 logger = logging.getLogger("german_app.payments")
 HTTP_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+RAZORPAY_ORDER_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+
+
+def _razorpay_order_payload(payment: dict) -> dict:
+    return {
+        "payment_id": str(payment["_id"]),
+        "subscription_id": payment["subscription_id"],
+        "provider": "razorpay",
+        "provider_order_id": payment["provider_order_id"],
+        "key_id": settings.RAZORPAY_KEY_ID,
+        "amount_minor": payment["amount_minor"],
+        "currency": payment["currency"],
+        "country_code": payment["country_code"],
+        "name": "Deutsch Lernen AI Premium",
+    }
+
+
+def _ensure_preview_uses_test_credentials() -> None:
+    if os.environ.get("VERCEL_ENV", "").lower() != "preview":
+        return
+    if settings.RAZORPAY_MODE.strip().lower() != "test" or not (settings.RAZORPAY_KEY_ID or "").startswith("rzp_test_"):
+        logger.error("Razorpay checkout is disabled because Preview credentials are not verified Test Mode credentials.")
+        raise HTTPException(status_code=503, detail="Preview checkout is unavailable because Test Mode is not configured.")
+
+
+async def _recover_razorpay_order(db, user_id: str, quote_id: str) -> dict:
+    existing = await db.payments.find_one({
+        "provider": "razorpay", "user_id": user_id, "quote_id": quote_id,
+    })
+    if existing and existing.get("status") == "pending" and existing.get("provider_order_id"):
+        logger.info("Reusing existing Razorpay order for the same price quote.")
+        return _razorpay_order_payload(existing)
+    raise HTTPException(
+        status_code=409,
+        detail="Checkout is still being prepared or could not be confirmed. Please wait a moment and retry; no second order was created.",
+    )
 
 
 def _paypal_amount(value, currency: str) -> str:
@@ -73,12 +111,22 @@ async def _paypal_request(method: str, path: str, *, idempotency_key: Optional[s
 
 
 async def create_payment_order(user_id: str, country_code: str, frontend_origin: Optional[str] = None, pricing: Optional[dict] = None) -> dict:
+    request_started = time.perf_counter()
     pricing = pricing or await price_for_country(country_code)
     provider = "razorpay" if pricing["currency"] == "INR" else "paypal"
+    if provider == "razorpay":
+        _ensure_preview_uses_test_credentials()
     now = datetime.now(timezone.utc)
     subscription_id = new_id()
     local_reference = new_id()
     db = get_db()
+    quote_id = str(pricing.get("_id")) if pricing.get("_id") is not None else None
+    if provider == "razorpay" and quote_id:
+        existing = await db.payments.find_one({
+            "provider": provider, "user_id": user_id, "quote_id": quote_id,
+        })
+        if existing:
+            return await _recover_razorpay_order(db, user_id, quote_id)
     subscription = {
         "_id": subscription_id, "user_id": user_id, "plan_id": pricing["plan_id"],
         "status": "pending", "country_code": pricing["country_code"], "currency": pricing["currency"],
@@ -87,7 +135,6 @@ async def create_payment_order(user_id: str, country_code: str, frontend_origin:
         "base_amount_usd": pricing.get("base_amount_usd"), "exchange_rate": pricing.get("exchange_rate"),
         "exchange_rate_date": pricing.get("exchange_rate_date"), "exchange_rate_source": pricing.get("exchange_rate_source"),
     }
-    await db.subscriptions.insert_one(subscription)
     payment = {
         "user_id": user_id, "subscription_id": subscription_id, "provider": provider,
         "provider_order_id": None, "provider_payment_id": None, "local_reference": local_reference,
@@ -97,14 +144,23 @@ async def create_payment_order(user_id: str, country_code: str, frontend_origin:
         "exchange_rate_date": pricing.get("exchange_rate_date"), "exchange_rate_source": pricing.get("exchange_rate_source"),
         "status": "pending", "refund_status": None, "created_at": now, "updated_at": now,
     }
-    inserted = await db.payments.insert_one(payment)
+    if provider == "razorpay" and quote_id:
+        payment["quote_id"] = quote_id
+    try:
+        inserted = await db.payments.insert_one(payment)
+    except DuplicateKeyError:
+        if provider == "razorpay" and quote_id:
+            return await _recover_razorpay_order(db, user_id, quote_id)
+        raise
     payment_id = str(inserted.inserted_id)
+    await db.subscriptions.insert_one(subscription)
 
     try:
         if provider == "razorpay":
             if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
                 raise HTTPException(status_code=503, detail="Razorpay checkout is not configured on this server.")
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET)) as client:
+            provider_started = time.perf_counter()
+            async with httpx.AsyncClient(timeout=RAZORPAY_ORDER_TIMEOUT, auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET)) as client:
                 response = await client.post("https://api.razorpay.com/v1/orders", json={
                     "amount": pricing["amount_minor"], "currency": pricing["currency"],
                     "receipt": local_reference[:40],
@@ -112,17 +168,14 @@ async def create_payment_order(user_id: str, country_code: str, frontend_origin:
                 })
                 response.raise_for_status()
                 provider_order = response.json()
+            logger.info("Razorpay order API completed (duration_ms=%d status=%s).", int((time.perf_counter() - provider_started) * 1000), response.status_code)
             provider_order_id = provider_order.get("id")
             if not provider_order_id or provider_order.get("amount") != pricing["amount_minor"] or provider_order.get("currency") != pricing["currency"]:
                 raise HTTPException(status_code=502, detail="Razorpay returned an unexpected order.")
             await db.payments.update_one({"_id": inserted.inserted_id}, {"$set": {"provider_order_id": provider_order_id, "updated_at": datetime.now(timezone.utc)}})
             await db.subscriptions.update_one({"_id": subscription_id}, {"$set": {"provider_order_id": provider_order_id, "updated_at": datetime.now(timezone.utc)}})
-            return {
-                "payment_id": payment_id, "subscription_id": subscription_id, "provider": provider,
-                "provider_order_id": provider_order_id, "key_id": settings.RAZORPAY_KEY_ID,
-                "amount_minor": pricing["amount_minor"], "currency": pricing["currency"],
-                "country_code": pricing["country_code"], "name": "Deutsch Lernen AI Premium",
-            }
+            logger.info("Razorpay checkout order prepared (duration_ms=%d).", int((time.perf_counter() - request_started) * 1000))
+            return _razorpay_order_payload({**payment, "_id": inserted.inserted_id, "provider_order_id": provider_order_id})
 
         base = _frontend_base(frontend_origin)
         order = await _paypal_request("POST", "/v2/checkout/orders", idempotency_key=local_reference, json_body={

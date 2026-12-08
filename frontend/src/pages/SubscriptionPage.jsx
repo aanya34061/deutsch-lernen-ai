@@ -63,6 +63,7 @@ export default function SubscriptionPage({ checkoutMode = false }) {
     }
     setLoading(true);
     try {
+      if (!price?.quote_id) throw new Error('Pricing is still loading. Please wait a moment and try again.');
       const order = await createSubscriptionOrder(country.toUpperCase(), price.quote_id);
       sessionStorage.setItem('deutsch_pending_payment_id', order.payment_id);
       if (order.provider === 'paypal') {
@@ -102,7 +103,12 @@ export default function SubscriptionPage({ checkoutMode = false }) {
       });
       checkout.open();
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || 'Checkout could not be started. Please try again.');
+      const timedOut = err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT';
+      setError(err.response?.data?.detail || (timedOut
+        ? 'Checkout is taking longer than expected. No payment was taken. Wait a moment and try again; we will safely reuse the same order if it was created.'
+        : err.message?.includes('Pricing is still loading')
+          ? err.message
+          : 'We could not start secure checkout. Please try again in a moment.'));
       setLoading(false);
     }
   };

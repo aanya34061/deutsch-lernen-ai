@@ -70,7 +70,9 @@ export const trackPageView = async (path) => (await api.post('/admin/page-view',
 export const getAdminOverview = async (days = 30) => (await api.get('/admin/overview', { params: { days } })).data;
 export const getSubscriptionPricing = async (country_code) => (await api.get('/subscription/pricing', { params: { country_code } })).data;
 export const getSubscriptionStatus = async () => (await api.get('/subscription/status')).data;
-export const createSubscriptionOrder = async (country_code, quote_id) => (await api.post('/subscription/orders', { country_code, quote_id })).data;
+// Order initialization includes MongoDB persistence plus the Razorpay API call;
+// keep the normal API timeout short while allowing this checkout request 30s.
+export const createSubscriptionOrder = async (country_code, quote_id) => (await api.post('/subscription/orders', { country_code, quote_id }, { timeout: 30000 })).data;
 export const verifyRazorpayPayment = async (payload) => (await api.post('/subscription/razorpay/verify', payload)).data;
 export const capturePayPalOrder = async (order_id) => (await api.post('/subscription/paypal/capture', { order_id }, { timeout: 30000 })).data;
 export const getOwnPayment = async (paymentId) => (await api.get(`/subscription/payments/${paymentId}`)).data;

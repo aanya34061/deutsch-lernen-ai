@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import os
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -47,6 +49,7 @@ REQUIRED_INDEXES = (
     IndexDefinition("price_quotes.user_id_created_at", "price_quotes", [("user_id", 1), ("created_at", -1)]),
     IndexDefinition("payments.provider_order_unique", "payments", [("provider", 1), ("provider_order_id", 1)], {"unique": True, "partialFilterExpression": {"provider_order_id": {"$type": "string"}}}),
     IndexDefinition("payments.provider_payment_unique", "payments", [("provider", 1), ("provider_payment_id", 1)], {"unique": True, "partialFilterExpression": {"provider_payment_id": {"$type": "string"}}}),
+    IndexDefinition("payments.provider_user_quote_unique", "payments", [("provider", 1), ("user_id", 1), ("quote_id", 1)], {"unique": True, "partialFilterExpression": {"quote_id": {"$type": "string"}}}),
     IndexDefinition("payments.user_id_created_at", "payments", [("user_id", 1), ("created_at", -1)]),
     IndexDefinition("webhook_events.provider_event_unique", "webhook_events", [("provider", 1), ("event_id", 1)], {"unique": True}),
     IndexDefinition("webhook_events.processing_status_received_at", "webhook_events", [("processing_status", 1), ("received_at", -1)]),
@@ -118,6 +121,11 @@ class Database:
 db_instance = Database()
 
 
+def is_vercel_runtime() -> bool:
+    """Return whether this process is running inside a Vercel Function."""
+    return os.environ.get("VERCEL", "").lower() in {"1", "true"}
+
+
 def _safe_connection_diagnostic(exc: Exception, stage: str) -> dict[str, Any]:
     """Classify MongoDB failures without retaining or logging URI-bearing messages."""
     diagnostic: dict[str, Any] = {
@@ -155,6 +163,7 @@ def _safe_connection_diagnostic(exc: Exception, stage: str) -> dict[str, Any]:
     return diagnostic
 
 async def connect_to_mongo():
+    startup_started = time.perf_counter()
     logger.info("Connecting to MongoDB...")
     stage = "client_initialization"
     client: Optional[AsyncIOMotorClient] = None
@@ -169,6 +178,7 @@ async def connect_to_mongo():
             if db_instance.index_initialization.get("status") != "initialized":
                 await init_db_indexes()
             logger.info("Reusing cached MongoDB connection pool.")
+            logger.info("MongoDB warm startup complete (duration_ms=%d).", int((time.perf_counter() - startup_started) * 1000))
             return
         except Exception as exc:
             db_instance.connection_diagnostic = _safe_connection_diagnostic(exc, stage)
@@ -196,6 +206,7 @@ async def connect_to_mongo():
         # Verify connection
         stage = "authentication_and_ping"
         await client.admin.command('ping')
+        logger.info("MongoDB authenticated (duration_ms=%d).", int((time.perf_counter() - startup_started) * 1000))
         stage = "database_selection"
         db_instance.client = client
         db_instance.db = client[settings.MONGODB_DB_NAME]
@@ -203,12 +214,19 @@ async def connect_to_mongo():
         logger.info(f"Successfully connected to MongoDB database: {settings.MONGODB_DB_NAME}")
         stage = "index_initialization"
         await init_db_indexes()
-        stage = "startup_data_initialization"
-        await hide_legacy_demo_records()
-        await mark_interrupted_material_processing()
-        await seed_initial_data_if_empty()
-        await seed_practice_data_if_empty()
-        await seed_goethe_mock_tests()
+        logger.info("MongoDB indexes ready (duration_ms=%d).", int((time.perf_counter() - startup_started) * 1000))
+        if is_vercel_runtime():
+            # Vercel may reuse a Python worker across requests. Runtime startup must
+            # not run deployment-time content migrations/seeds on every invocation.
+            logger.info("Skipping deployment data initialization in Vercel request runtime.")
+        else:
+            stage = "startup_data_initialization"
+            await hide_legacy_demo_records()
+            await mark_interrupted_material_processing()
+            await seed_initial_data_if_empty()
+            await seed_practice_data_if_empty()
+            await seed_goethe_mock_tests()
+        logger.info("MongoDB startup complete (duration_ms=%d).", int((time.perf_counter() - startup_started) * 1000))
     except Exception as e:
         diagnostic = _safe_connection_diagnostic(e, stage)
         db_instance.connection_diagnostic = diagnostic
@@ -231,6 +249,12 @@ async def connect_to_mongo():
             raise RuntimeError("Production MongoDB connection failed; verify MONGODB_URI and network access.") from e
 
 async def close_mongo_connection():
+    # Keep the Motor pool alive between warm serverless invocations. Vercel
+    # retires the worker/process itself; closing it at each ASGI lifespan end
+    # forces every request to reconnect and reinitialize indexes.
+    if is_vercel_runtime():
+        logger.info("Keeping MongoDB pool open for Vercel worker reuse.")
+        return
     if db_instance.client is not None:
         logger.info("Closing MongoDB connection...")
         db_instance.client.close()
