@@ -40,6 +40,31 @@ class OllamaService:
             return name
         return f"{name}:latest"
 
+    @staticmethod
+    def _extract_chat_response_text(payload: Any) -> str:
+        """Extract displayable text from OpenAI-compatible chat responses."""
+        choices = payload.get("choices") if isinstance(payload, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            return ""
+        choice = choices[0]
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, str):
+                    parts.append(part)
+                elif isinstance(part, dict):
+                    text_part = part.get("text")
+                    if isinstance(text_part, str):
+                        parts.append(text_part)
+            return "".join(parts).strip()
+        # Some OpenAI-compatible servers use the legacy completion text field.
+        legacy_text = choice.get("text")
+        return legacy_text.strip() if isinstance(legacy_text, str) else ""
+
     @classmethod
     async def check_status(cls) -> Dict[str, Any]:
         """
@@ -250,6 +275,7 @@ class OllamaService:
                 }
                 if provider == "cloudflare-workers-ai":
                     chat_payload["max_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
+                    chat_payload["options"] = {"rejectIfBusy": True}
                 async with httpx.AsyncClient(timeout=timeout or settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
                         f"{settings.AI_API_BASE_URL.rstrip('/')}/chat/completions",
@@ -261,8 +287,18 @@ class OllamaService:
                     if provider == "cloudflare-workers-ai" and res.status_code == 403:
                         raise OllamaNotRunningError("Cloudflare rejected the configured model or account. No paid model or fallback was attempted.")
                     res.raise_for_status()
-                    content = res.json()["choices"][0]["message"]["content"].strip()
+                    response_payload = res.json()
+                    message = None
+                    choices = response_payload.get("choices") if isinstance(response_payload, dict) else None
+                    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                        message = choices[0].get("message")
+                    content = cls._extract_chat_response_text(response_payload)
                     if not content:
+                        logger.warning(
+                            "Hosted AI provider returned no displayable chat text (content_type=%s, finish_reason=%s).",
+                            type(message.get("content") if isinstance(message, dict) else None).__name__,
+                            choices[0].get("finish_reason", "unavailable") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else "unavailable",
+                        )
                         raise OllamaError("The AI service returned an empty response. Please try again.")
                     if provider == "cloudflare-workers-ai":
                         global _cloudflare_chat_verified_at

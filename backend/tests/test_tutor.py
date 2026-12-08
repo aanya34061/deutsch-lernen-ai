@@ -46,11 +46,30 @@ async def test_cloudflare_chat_uses_openai_compatible_contract_and_caps(monkeypa
     payload = client.post.await_args.kwargs["json"]
     assert payload["model"] == "@cf/zai-org/glm-4.7-flash"
     assert payload["max_tokens"] == 128
-    assert "options" not in payload
+    assert payload["options"] == {"rejectIfBusy": True}
     status = await OllamaService.check_status()
     assert status["configuration_valid"] is True
     assert status["live_verified"] is True
     assert status["is_ready"] is True
+
+
+def test_cloudflare_chat_parser_accepts_structured_text_content():
+    payload = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Guten Tag."}],
+            }
+        }]
+    }
+
+    assert OllamaService._extract_chat_response_text(payload) == "Guten Tag."
+
+
+def test_cloudflare_chat_parser_handles_null_content_without_attribute_error():
+    payload = {"choices": [{"message": {"role": "assistant", "content": None}}]}
+
+    assert OllamaService._extract_chat_response_text(payload) == ""
 
 
 @pytest.mark.asyncio
