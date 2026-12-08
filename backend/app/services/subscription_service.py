@@ -26,6 +26,15 @@ _fx_cache: dict[str, dict] = {}
 COUNTRY_CODES = set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split())
 
 
+def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """Normalize MongoDB UTC datetimes, decoded as naive by default."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 async def _usd_exchange_rate(currency: str) -> dict:
     if currency == "USD":
         return {"rate": Decimal("1"), "date": datetime.now(timezone.utc).date().isoformat(), "source": "USD base currency"}
@@ -107,10 +116,10 @@ async def current_subscription_status(user_id: str) -> dict:
     now = datetime.now(timezone.utc)
     access = await db.subscription_access.find_one({"_id": user_id})
     latest = await db.subscriptions.find_one({"user_id": user_id}, sort=[("created_at", -1)])
-    is_active = bool(access and access.get("active") and not access.get("revoked") and access.get("expires_at") and access["expires_at"] > now)
+    expires_at = _as_utc(access.get("expires_at")) if access else None
+    started_at = _as_utc(access.get("last_grant_started_at")) if access else None
+    is_active = bool(access and access.get("active") and not access.get("revoked") and expires_at and expires_at > now)
     status = "active" if is_active else ("revoked" if access and access.get("revoked") else "expired" if access and access.get("expires_at") else (latest or {}).get("status", "free"))
-    expires_at = access.get("expires_at") if access else None
-    started_at = access.get("last_grant_started_at") if access else None
     days_remaining = max(0, (expires_at - now).days) if is_active else 0
     return {
         "plan_id": PLAN_ID if is_active or latest else None,

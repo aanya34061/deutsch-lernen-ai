@@ -197,6 +197,9 @@ async def connect_to_mongo():
     try:
         client = AsyncIOMotorClient(
             settings.MONGODB_URI,
+            # BSON datetimes represent UTC. Keep decoded values timezone-aware so
+            # subscription/session code can safely compare them with UTC now().
+            tz_aware=True,
             serverSelectionTimeoutMS=3000,
             connectTimeoutMS=2500,
             maxPoolSize=10,

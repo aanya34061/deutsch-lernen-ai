@@ -19,7 +19,7 @@ from app.services.payment_service import (
     process_razorpay_webhook, verify_paypal_webhook, verify_razorpay_payment,
 )
 from app.services.subscription_service import (
-    PLAN_DAYS, PLAN_ID, activate_verified_payment, apply_access_grant,
+    PLAN_DAYS, PLAN_ID, _as_utc, activate_verified_payment, apply_access_grant,
     current_subscription_status, finish_webhook, mark_webhook_received,
     price_for_country,
 )
@@ -224,7 +224,8 @@ async def list_subscribers(
         user_id = str(account["_id"])
         access = await db.subscription_access.find_one({"_id": user_id})
         latest = await db.subscriptions.find_one({"user_id": user_id}, sort=[("created_at", -1)])
-        active = bool(access and access.get("active") and not access.get("revoked") and access.get("expires_at") and access["expires_at"] > now)
+        access_expiry = _as_utc(access.get("expires_at")) if access else None
+        active = bool(access and access.get("active") and not access.get("revoked") and access_expiry and access_expiry > now)
         state = "active" if active else "revoked" if access and access.get("revoked") else "expired" if access and access.get("expires_at") else (latest or {}).get("status", "free")
         if status != "all" and state != status:
             continue
