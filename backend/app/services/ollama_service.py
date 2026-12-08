@@ -274,8 +274,12 @@ class OllamaService:
                     "temperature": max(0.0, min(1.0, temperature)),
                 }
                 if provider == "cloudflare-workers-ai":
-                    chat_payload["max_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
+                    chat_payload["max_completion_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
                     chat_payload["options"] = {"rejectIfBusy": True}
+                    # GLM-4.7-Flash enables reasoning by default. With the app's
+                    # strict output cap, reasoning can consume the entire budget
+                    # and return finish_reason="length" with content=null.
+                    chat_payload["chat_template_kwargs"] = {"enable_thinking": False}
                 async with httpx.AsyncClient(timeout=timeout or settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
                         f"{settings.AI_API_BASE_URL.rstrip('/')}/chat/completions",
