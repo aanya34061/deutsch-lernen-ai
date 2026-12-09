@@ -16,6 +16,7 @@ from app.database import get_db
 from app.security import current_user_id, current_user
 from app.config import settings
 from bson import ObjectId
+from pymongo import UpdateOne
 
 router = APIRouter(prefix="/vocabulary", tags=["Vocabulary Management"])
 
@@ -134,6 +135,21 @@ async def import_vocabulary_catalog(body: CatalogImportRequest):
     _require_admin()
     db = get_db()
     now = datetime.now(timezone.utc)
+    if not body.update_existing:
+        entries = {}
+        for entry in body.entries:
+            data = entry.model_dump(exclude_none=True)
+            canonical = f"{(data.get('article') or '').casefold()}:{(data.get('base_word') or data['word']).strip().casefold()}"
+            entries.setdefault(canonical, {**data, "canonical_word": canonical, "created_at": now, "updated_at": now})
+        inserted = 0
+        if entries:
+            result = await db.vocabulary_catalog.bulk_write([
+                UpdateOne({"canonical_word": canonical}, {"$setOnInsert": data}, upsert=True)
+                for canonical, data in entries.items()
+            ], ordered=False)
+            inserted = result.upserted_count
+        return {"inserted": inserted, "updated": 0, "duplicates_skipped": len(body.entries) - inserted, "total_received": len(body.entries)}
+
     inserted = updated = duplicates = 0
     seen = set()
     for entry in body.entries:
@@ -144,9 +160,6 @@ async def import_vocabulary_catalog(body: CatalogImportRequest):
             continue
         seen.add(canonical)
         old = await db.vocabulary_catalog.find_one({"canonical_word": canonical})
-        if old and not body.update_existing:
-            duplicates += 1
-            continue
         data.update({"canonical_word": canonical, "created_at": old.get("created_at", now) if old else now, "updated_at": now})
         await db.vocabulary_catalog.update_one({"canonical_word": canonical}, {"$set": data}, upsert=True)
         if old: updated += 1

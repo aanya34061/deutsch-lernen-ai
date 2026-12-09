@@ -78,6 +78,7 @@ REQUIRED_INDEXES = (
     IndexDefinition("vocabulary.next_review", "vocabulary", "next_review"),
     IndexDefinition("vocabulary_catalog.canonical_word_unique", "vocabulary_catalog", "canonical_word", {"unique": True}),
     IndexDefinition("vocabulary_catalog.level_status", "vocabulary_catalog", [("levels", 1), ("status", 1)]),
+    IndexDefinition("vocabulary_catalog.level_alphabetical", "vocabulary_catalog", [("levels", 1), ("word", 1), ("_id", 1)]),
     IndexDefinition("vocabulary_catalog.topics", "vocabulary_catalog", "topics"),
     IndexDefinition("vocabulary_catalog.word_type", "vocabulary_catalog", "word_type"),
     IndexDefinition("vocabulary_catalog.search_word", "vocabulary_catalog", [("word", 1), ("base_word", 1)]),

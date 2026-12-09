@@ -111,6 +111,7 @@ class VocabularyCatalogEntryInput(BaseModel):
     source: str = "supplementary"
     source_url: Optional[str] = None
     source_pages: Optional[List[int]] = None
+    example_source: Optional[dict[str, str]] = None
     review_required: bool = False
     status: Literal["published", "draft", "unpublished"] = "published"
 

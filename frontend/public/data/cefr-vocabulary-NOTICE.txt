@@ -1,0 +1,34 @@
+Deutsch Lernen AI supplementary A1–B1 vocabulary
+
+The vocabulary dataset in cefr-vocabulary.json is licensed under Creative
+Commons Attribution-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Lexical selection and morphology: natema's Wordhoard 0.1.0 (CC BY-SA 4.0).
+Wordhoard credits Wiktionary contributors, german-nouns by gambolputty,
+Kaikki.org / Wiktextract by Tatu Ylönen, OpenSubtitles frequencies distributed
+by Hermit Dave, and spaCy. Wordhoard uses Goethe-Institut A1–B1 lists to
+calibrate its German level estimates. This supplement does not redistribute the
+original Goethe-Institut lists, examples, or PDFs.
+https://github.com/natema/wordhoard/releases/tag/v0.1.0
+https://github.com/natema/wordhoard/blob/main/NOTICE.md
+
+English glosses: Wiktionary contributors, extracted by Kaikki.org and packaged
+in Lector's German-English dictionary release dict-de-2026-06-25 (CC BY-SA 4.0).
+Individual source links lead to the corresponding Wiktionary entry.
+https://lector.dev/free/german-dictionary/
+https://github.com/heuwels/lector/releases/tag/dict-de-2026-06-25
+https://en.wiktionary.org/wiki/Wiktionary:Copyrights
+
+Examples carrying example_source are from Tatoeba, CC BY 2.0 France.
+Both contributors and both original sentence links are provided on each pair.
+The sentences are reproduced unchanged. The remaining examples and the
+additional A2 expressions were written for Deutsch Lernen AI.
+https://tatoeba.org/en/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+
+Changes: selected A1–B1 entries, filtered unsuitable forms, matched and
+occasionally edited English senses, organized topics, selected bilingual
+examples and added original examples and A2 expressions. Level assignments
+are instructional estimates. The catalog is an independent study resource
+and has no endorsement or affiliation with Goethe-Institut.

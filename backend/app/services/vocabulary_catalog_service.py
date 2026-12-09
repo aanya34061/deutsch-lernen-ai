@@ -136,11 +136,11 @@ class VocabularyCatalogService:
             query["_id"] = {"$in": list(included_ids)}
         if excluded_ids:
             if "_id" in query:
-                query["$and"] = [{"_id": query.pop("_id")}, {"_id": {"$nin": excluded_ids}}]
+                query["_id"]["$nin"] = excluded_ids
             else:
                 query["_id"] = {"$nin": excluded_ids}
         total = await db.vocabulary_catalog.count_documents(query)
-        ordering = [("word", 1)] if sort == "alphabetical" else [("updated_at", -1), ("word", 1)]
+        ordering = [("word", 1), ("_id", 1)] if sort == "alphabetical" else [("updated_at", -1), ("word", 1), ("_id", 1)]
         cursor = db.vocabulary_catalog.find(query).sort(ordering).skip(offset).limit(limit)
         docs = await cursor.to_list(length=limit)
         ids = [doc["_id"] for doc in docs]
@@ -176,9 +176,12 @@ class VocabularyCatalogService:
             # A status control is a learner's review queue choice, not evidence of mastery.
             if status == "learned":
                 return None
+        initial = {"user_id": user_id, "vocabulary_id": entry["_id"], "created_at": now}
+        if status is None:
+            initial["status"] = "new"
         await db.vocabulary_progress.update_one(
             {"user_id": user_id, "vocabulary_id": entry["_id"]},
-            {"$set": values, "$setOnInsert": {"user_id": user_id, "vocabulary_id": entry["_id"], "created_at": now, "status": "new"}},
+            {"$set": values, "$setOnInsert": initial},
             upsert=True,
         )
         return await VocabularyCatalogService.get_entry(str(entry["_id"]))
