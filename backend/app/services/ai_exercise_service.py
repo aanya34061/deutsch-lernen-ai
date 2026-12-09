@@ -308,16 +308,14 @@ class AiExerciseService:
         raw_exercises = None
         cloudflare = OllamaService._provider() == "cloudflare-workers-ai"
         try:
-            status = await OllamaService.check_status()
-            if status["is_ready"]:
+            if cloudflare or (await OllamaService.check_status())["is_ready"]:
                 response_str = await OllamaService.generate_chat(
                     messages=[{"role": "user", "content": user_prompt}],
                     system_prompt=prompt_system,
-                    temperature=0.2
+                    temperature=0.2,
+                    structured_output=True,
                 )
                 raw_exercises = cls._extract_json_from_response(response_str)
-            elif cloudflare:
-                raise OllamaError("Cloudflare Workers AI is not configured or available. Exercise generation is temporarily unavailable.")
         except (AIQuotaExceededError, OllamaError):
             if cloudflare:
                 raise

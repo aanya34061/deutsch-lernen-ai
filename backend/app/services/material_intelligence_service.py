@@ -253,7 +253,11 @@ class MaterialIntelligenceService:
                 "origin": {"$in": ["ai_generated", "source_generated"]},
             })
             if not question_count:
-                questions = await cls._generate_questions(source_context, level, analysis, sections, str(material["_id"]), content_hash)
+                try:
+                    questions = await cls._generate_questions(source_context, level, analysis, sections, str(material["_id"]), content_hash)
+                except ValueError:
+                    logger.info("AI question output was invalid; generating exercises from source sentences.")
+                    questions = []
                 # A readable source can support useful notes while being too short
                 # to support a safe question. In that case processing still
                 # succeeds, with an explicitly empty question bank.

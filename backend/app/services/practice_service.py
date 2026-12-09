@@ -562,10 +562,8 @@ class PracticeService:
         # AI evaluation uses the configured server-side provider. Rule-based
         # feedback remains available only when Cloudflare is not the selected AI.
         try:
-            status = await OllamaService.check_status()
-            if OllamaService._provider() == "cloudflare-workers-ai" and not status.get("is_ready"):
-                raise OllamaNotRunningError("Cloudflare Workers AI is temporarily unavailable or not configured.")
-            if status.get("is_ready"):
+            cloudflare = OllamaService._provider() == "cloudflare-workers-ai"
+            if cloudflare or (await OllamaService.check_status()).get("is_ready"):
                 system_prompt = (
                     "You are Klara, an expert German language teacher. Evaluate the learner's German writing submission.\n"
                     f"The learner's target CEFR level is {level}.\n"
@@ -601,7 +599,8 @@ class PracticeService:
                     messages=[{"role": "user", "content": user_prompt}],
                     system_prompt=system_prompt,
                     temperature=0.2,
-                    timeout=20.0
+                    timeout=30.0,
+                    structured_output=True,
                 )
 
                 # Parse JSON
@@ -836,8 +835,7 @@ class PracticeService:
         corrections = None
 
         try:
-            status = await OllamaService.check_status()
-            if status.get("is_ready"):
+            if OllamaService._provider() == "cloudflare-workers-ai" or (await OllamaService.check_status()).get("is_ready"):
                 history = session.get("messages", [])[-6:]
                 conv_history_lines = []
                 for m in history:
