@@ -1,10 +1,12 @@
 import os
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Optional
 from urllib.parse import urlsplit
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+VERCEL_RUNTIME = os.environ.get("VERCEL", "").lower() in {"1", "true"}
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="allow")
@@ -19,7 +21,7 @@ class Settings(BaseSettings):
     MONGODB_DB_NAME: str = "german_learning"
     
     # File storage
-    UPLOAD_DIR: str = str(BASE_DIR / "uploads")
+    UPLOAD_DIR: str = str(Path(gettempdir()) / "deutsch-uploads" if VERCEL_RUNTIME else BASE_DIR / "uploads")
     MAX_UPLOAD_SIZE_MB: int = 50
     STORAGE_PROVIDER: str = "local"
     S3_ENDPOINT_URL: Optional[str] = None
@@ -92,7 +94,7 @@ class Settings(BaseSettings):
     def effective_max_upload_size_mb(self) -> int:
         """Respect Vercel's function request-body limit in production."""
         configured = max(1, self.MAX_UPLOAD_SIZE_MB)
-        return min(configured, 4) if self.APP_ENV.lower() == "production" else configured
+        return min(configured, 4) if VERCEL_RUNTIME or self.APP_ENV.lower() == "production" else configured
 
     @property
     def cors_origin_list(self) -> list[str]:

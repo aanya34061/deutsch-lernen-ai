@@ -12,7 +12,7 @@ from bson.errors import InvalidId
 from fastapi import UploadFile, HTTPException, status
 
 from app.config import settings
-from app.database import get_db
+from app.database import get_db, is_vercel_runtime
 from app.security import current_user_id
 from app.models.material import (
     MaterialResponse,
@@ -121,6 +121,10 @@ class LibraryService:
         if level_upper not in SUPPORTED_CEFR_LEVELS:
             level_upper = "Unknown"
 
+        use_object_storage = settings.STORAGE_PROVIDER.strip().lower() in {"s3", "r2", "s3-compatible", "vercel-blob"}
+        if (use_object_storage and not ObjectStorage.configured()) or (is_vercel_runtime() and not use_object_storage):
+            raise HTTPException(status_code=503, detail="Persistent file storage is not configured. Uploads are temporarily unavailable.")
+
         # 2. Prevent path traversal and generate unique secure storage filename
         unique_prefix = uuid.uuid4().hex
         storage_filename = f"{unique_prefix}_{safe_original_name}"
@@ -210,13 +214,9 @@ class LibraryService:
                         logger.warning("Retry indexing failed for %s (%s).", duplicate["_id"], type(index_error).__name__)
             return MaterialResponse(**str_id(duplicate))
 
-        use_object_storage = settings.STORAGE_PROVIDER.strip().lower() in {"s3", "r2", "s3-compatible", "vercel-blob"}
         material_oid = ObjectId()
         storage_key = f"{owner_id}/{material_oid}/{storage_filename}" if use_object_storage else None
         if use_object_storage:
-            if not ObjectStorage.configured():
-                destination_path.unlink(missing_ok=True)
-                raise HTTPException(status_code=503, detail="Persistent file storage is not configured. Uploads are temporarily unavailable.")
             try:
                 await ObjectStorage.upload_file(destination_path, storage_key, safe_original_name)
             except Exception as exc:
