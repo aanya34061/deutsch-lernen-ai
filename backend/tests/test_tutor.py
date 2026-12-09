@@ -115,7 +115,7 @@ async def test_cloudflare_whisper_uses_model_specific_audio_schema(monkeypatch):
     client.post.assert_awaited_once_with(
         "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/openai/whisper-large-v3-turbo",
         headers={"Authorization": "Bearer test-only-token"},
-        json={"audio": [97, 98, 99], "task": "transcribe", "language": "de"},
+        json={"audio": "YWJj", "task": "transcribe", "language": "de"},
     )
 
 

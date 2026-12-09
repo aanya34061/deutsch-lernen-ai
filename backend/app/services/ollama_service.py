@@ -1,3 +1,4 @@
+import base64
 import logging
 import time
 from typing import List, Dict, Any, Optional
@@ -522,7 +523,7 @@ class OllamaService:
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{settings.CLOUDFLARE_ACCOUNT_ID}/ai/run/{settings.AI_WHISPER_MODEL}"
         )
-        payload = {"audio": list(audio), "task": "transcribe", "language": language}
+        payload = {"audio": base64.b64encode(audio).decode("ascii"), "task": "transcribe", "language": language}
         try:
             async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                 response = await client.post(
