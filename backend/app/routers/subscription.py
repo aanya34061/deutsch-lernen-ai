@@ -104,6 +104,25 @@ async def get_own_payment(payment_id: str):
     return payment
 
 
+@router.get("/payments/{payment_id}/status")
+async def get_own_payment_status(payment_id: str):
+    """Return the owned payment and effective Premium access as one snapshot."""
+    if not ObjectId.is_valid(payment_id):
+        raise HTTPException(status_code=404, detail="Payment record was not found.")
+    payment = await get_db().payments.find_one(
+        {"_id": ObjectId(payment_id), "user_id": current_user_id()},
+        {"_id": 0, "user_id": 0},
+    )
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment record was not found.")
+    for field in ("created_at", "updated_at", "verified_at"):
+        if payment.get(field):
+            payment[field] = payment[field].isoformat()
+    subscription = await current_subscription_status(current_user_id())
+    confirmed = payment.get("status") == "captured" and subscription.get("is_active") is True
+    return {"payment": payment, "subscription": subscription, "confirmed": confirmed}
+
+
 @router.post("/payments/{payment_id}/cancel")
 async def cancel_own_payment(payment_id: str):
     if not ObjectId.is_valid(payment_id):
