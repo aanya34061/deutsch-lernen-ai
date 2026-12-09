@@ -124,13 +124,14 @@ async def test_cloudflare_embedding_uses_multilingual_model_and_query_prefix(mon
     monkeypatch.setattr(settings, "AI_PROVIDER", "cloudflare-workers-ai")
     monkeypatch.setattr(settings, "CLOUDFLARE_WORKERS_FREE_CONFIRMED", True)
     monkeypatch.setattr(settings, "AI_API_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1")
+    monkeypatch.setattr(settings, "CLOUDFLARE_ACCOUNT_ID", "acct")
     monkeypatch.setattr(settings, "AI_API_KEY", "test-only-token")
     monkeypatch.setattr(settings, "AI_EMBED_MODEL", "@cf/google/embeddinggemma-2")
     monkeypatch.setattr("app.services.ollama_service.reserve_ai_request", AsyncMock())
     vector = [0.01] * 768
     response = Mock()
     response.raise_for_status = Mock()
-    response.json.return_value = {"data": [{"embedding": vector}]}
+    response.json.return_value = {"result": {"data": [{"embedding": vector}]}}
     client = AsyncMock()
     client.post.return_value = response
     context = AsyncMock()
@@ -140,10 +141,11 @@ async def test_cloudflare_embedding_uses_multilingual_model_and_query_prefix(mon
         result = await OllamaService.generate_embeddings(["Wo ist der Bahnhof?"], task="query")
 
     assert result == [vector]
-    assert client.post.await_args.kwargs["json"] == {
-        "model": "@cf/google/embeddinggemma-2",
-        "input": ["task: search result | query: Wo ist der Bahnhof?"],
-    }
+    client.post.assert_awaited_once_with(
+        "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/google/embeddinggemma-2",
+        headers={"Authorization": "Bearer test-only-token"},
+        json={"input": ["task: search result | query: Wo ist der Bahnhof?"]},
+    )
 
 
 @pytest.mark.asyncio

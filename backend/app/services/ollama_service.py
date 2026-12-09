@@ -424,12 +424,18 @@ class OllamaService:
             input_limit = min(max(1, settings.AI_MAX_INPUT_CHARS), 20_000) if cls._provider() == "cloudflare-workers-ai" else settings.AI_MAX_INPUT_CHARS
             if any(len(text) > input_limit for text in texts):
                 raise OllamaError("Study text is too large to embed safely.")
-            provider_texts = texts
-            if cls._provider() == "cloudflare-workers-ai":
-                provider_texts = [
+            cloudflare = cls._provider() == "cloudflare-workers-ai"
+            url = f"{settings.AI_API_BASE_URL.rstrip('/')}/embeddings"
+            request_data = {"model": settings.AI_EMBED_MODEL, "input": texts}
+            if cloudflare:
+                url = (
+                    "https://api.cloudflare.com/client/v4/accounts/"
+                    f"{settings.CLOUDFLARE_ACCOUNT_ID}/ai/run/{settings.AI_EMBED_MODEL}"
+                )
+                request_data = {"input": [
                     (f"task: search result | query: {text}" if task == "query" else f"title: none | text: {text}")
                     for text in texts
-                ]
+                ]}
                 try:
                     await reserve_ai_request()
                 except AIRequestLimitExceeded as exc:
@@ -437,16 +443,19 @@ class OllamaService:
             try:
                 async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                     res = await client.post(
-                        f"{settings.AI_API_BASE_URL.rstrip('/')}/embeddings",
+                        url,
                         headers={"Authorization": f"Bearer {settings.AI_API_KEY}"},
-                        json={"model": settings.AI_EMBED_MODEL, "input": provider_texts},
+                        json=request_data,
                     )
-                    if cls._provider() == "cloudflare-workers-ai" and res.status_code == 429:
+                    if cloudflare and res.status_code == 429:
                         raise AIQuotaExceededError("Cloudflare Workers AI Free quota is exhausted or temporarily at capacity.")
-                    if cls._provider() == "cloudflare-workers-ai" and res.status_code == 403:
+                    if cloudflare and res.status_code == 403:
                         raise OllamaNotRunningError("Cloudflare rejected the configured embedding model or account. No paid fallback was attempted.")
                     res.raise_for_status()
-                    data = res.json().get("data", [])
+                    payload = res.json()
+                    if cloudflare:
+                        payload = payload.get("result", payload)
+                    data = payload.get("data", [])
                     embeddings = [row.get("embedding") for row in data]
                     unexpected_cloudflare_dimensions = cls._provider() == "cloudflare-workers-ai" and any(
                         not isinstance(vector, list) or len(vector) != 768 for vector in embeddings
