@@ -37,6 +37,8 @@ async def test_mongodb_startup_logs_safe_auth_diagnostic_without_exception_messa
     class FakeClient:
         admin = FakeAdmin()
 
+    database.db_instance.client = None
+    database.db_instance.db = None
     monkeypatch.setattr(database, "AsyncIOMotorClient", lambda *_args, **_kwargs: FakeClient())
     monkeypatch.setattr(settings, "APP_ENV", "preview")
     caplog.set_level(logging.ERROR, logger="german_app.database")
@@ -65,6 +67,8 @@ async def test_mongodb_timeout_is_classified_without_logging_topology_details(mo
             self.closed = True
 
     fake_client = FakeClient()
+    database.db_instance.client = None
+    database.db_instance.db = None
     monkeypatch.setattr(database, "AsyncIOMotorClient", lambda *_args, **_kwargs: fake_client)
     monkeypatch.setattr(settings, "APP_ENV", "preview")
     caplog.set_level(logging.ERROR, logger="german_app.database")
