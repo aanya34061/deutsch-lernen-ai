@@ -67,7 +67,10 @@ def _paypal_amount(value, currency: str) -> str:
 
 
 def _paypal_base_url() -> str:
-    return "https://api-m.paypal.com" if settings.PAYPAL_MODE.lower() == "live" else "https://api-m.sandbox.paypal.com"
+    live = settings.PAYPAL_MODE.strip().lower() == "live"
+    if live and os.environ.get("VERCEL_ENV", "").lower() == "preview":
+        raise HTTPException(status_code=503, detail="Preview PayPal checkout requires Sandbox Mode.")
+    return "https://api-m.paypal.com" if live else "https://api-m.sandbox.paypal.com"
 
 
 def _frontend_base(origin: Optional[str]) -> str:

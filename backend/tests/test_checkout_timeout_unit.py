@@ -108,3 +108,14 @@ async def test_vercel_shutdown_keeps_warm_mongo_client(monkeypatch):
         assert database.db_instance.client is fake_client
     finally:
         database.db_instance.client, database.db_instance.db, database.db_instance.connection_diagnostic = original
+
+
+def test_preview_paypal_base_url_requires_sandbox(monkeypatch):
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    monkeypatch.setattr(settings, "PAYPAL_MODE", "live")
+    with pytest.raises(HTTPException) as error:
+        payment_service._paypal_base_url()
+    assert error.value.status_code == 503
+
+    monkeypatch.setattr(settings, "PAYPAL_MODE", "sandbox")
+    assert payment_service._paypal_base_url() == "https://api-m.sandbox.paypal.com"

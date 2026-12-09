@@ -36,8 +36,8 @@ async def reserve_ai_request() -> None:
     day_key = now.strftime("%Y-%m-%d")
     expires_at = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=3))
     limits = (
-        (f"{settings.MONGODB_DB_NAME}:ai-daily:global:{day_key}", min(max(1, settings.AI_MAX_GLOBAL_DAILY_REQUESTS), 120)),
         (f"{settings.MONGODB_DB_NAME}:ai-daily:user:{user_id}:{day_key}", min(max(1, settings.AI_MAX_USER_DAILY_REQUESTS), 20)),
+        (f"{settings.MONGODB_DB_NAME}:ai-daily:global:{day_key}", min(max(1, settings.AI_MAX_GLOBAL_DAILY_REQUESTS), 120)),
     )
     collection = get_db().request_limits
     for bucket_id, limit in limits:

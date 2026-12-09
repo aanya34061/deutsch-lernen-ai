@@ -75,3 +75,19 @@ def test_sentry_scrubber_removes_learner_payloads_and_exception_values():
     assert "user" not in scrubbed
     assert scrubbed["exception"]["values"][0]["value"] == "Application exception"
     assert "vars" not in scrubbed["exception"]["values"][0]["stacktrace"]["frames"][0]
+
+
+@pytest.mark.asyncio
+async def test_exhausted_learner_does_not_consume_shared_ai_quota(monkeypatch):
+    from app import rate_limit
+
+    collection = RateLimitCollection()
+    monkeypatch.setattr(rate_limit, "get_db", lambda: SimpleNamespace(request_limits=collection))
+    monkeypatch.setattr(rate_limit, "current_user_id", lambda: "learner")
+    monkeypatch.setattr(rate_limit.settings, "AI_MAX_USER_DAILY_REQUESTS", 1)
+
+    await rate_limit.reserve_ai_request()
+    with pytest.raises(rate_limit.AIRequestLimitExceeded):
+        await rate_limit.reserve_ai_request()
+
+    assert next(count for key, count in collection.counts.items() if ":global:" in key) == 1
