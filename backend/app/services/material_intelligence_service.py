@@ -140,6 +140,7 @@ class MaterialIntelligenceService:
             system_prompt=system,
             temperature=temperature,
             timeout=120.0,
+            structured_output=True,
         )
         return _parse_json(response)
 

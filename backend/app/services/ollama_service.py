@@ -241,7 +241,8 @@ class OllamaService:
         messages: List[Dict[str, str]],
         system_prompt: Optional[str] = None,
         temperature: float = 0.3,
-        timeout: Optional[float] = None
+        timeout: Optional[float] = None,
+        structured_output: bool = False,
     ) -> str:
         """
         Send a conversation history to Ollama and return the assistant response string.
@@ -275,7 +276,9 @@ class OllamaService:
                     "temperature": max(0.0, min(1.0, temperature)),
                 }
                 if provider == "cloudflare-workers-ai":
-                    chat_payload["max_completion_tokens"] = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
+                    output_limit = max(1, min(settings.AI_MAX_OUTPUT_TOKENS, 512))
+                    # Structured study artifacts need room for JSON keys and values.
+                    chat_payload["max_completion_tokens"] = output_limit * (2 if structured_output else 1)
                     chat_payload["options"] = {"rejectIfBusy": True}
                     # GLM-4.7-Flash enables reasoning by default. With the app's
                     # strict output cap, reasoning can consume the entire budget
