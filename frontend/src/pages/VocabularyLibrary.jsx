@@ -29,7 +29,7 @@ function VocabularyRow({ entry, selectedLevel, onFavorite }) {
         <div className="fw-bold">{wordLabel(entry)}</div>
         {entry.plural && <small className="text-muted">Plural: {entry.plural}</small>}
         {entry.status !== 'published' && <div><span className="badge text-bg-warning mt-1">Under review</span></div>}
-        {(entry.verb_forms || entry.adjective_forms || entry.grammar || entry.source_url) && <details className="small mt-2">
+        {(entry.verb_forms || entry.adjective_forms || entry.grammar || entry.source || entry.source_url) && <details className="small mt-2">
           <summary className="text-primary">Details</summary>
           <div className="pt-1 text-muted text-wrap">
             {entry.verb_forms && <div><strong>Verb forms:</strong> {entry.verb_forms.source_forms_text || (entry.verb_forms.forms || []).join(', ')}</div>}
@@ -109,7 +109,7 @@ export default function VocabularyLibrary() {
   return (
     <div className="container-fluid p-0">
       <header className="learning-page-heading d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
-        <div><div className="text-uppercase small text-primary fw-bold">German vocabulary · A1–B1</div><h1 className="h3 fw-bold mb-1">Goethe Vocabulary Library</h1><p className="text-muted mb-0">Browse and search German vocabulary by level and topic.</p></div>
+        <div><div className="text-uppercase small text-primary fw-bold">German vocabulary · A1–B1</div><h1 className="h3 fw-bold mb-1">German Vocabulary Library</h1><p className="text-muted mb-0">Browse and search German vocabulary by level and topic.</p></div>
       </header>
       {error && <AlertMessage type="danger" message={error} onRetry={() => { loadSummary(); loadPage(); }} dismissible onDismiss={() => setError('')} />}
       <div className="row g-3 mb-4">
@@ -138,7 +138,7 @@ export default function VocabularyLibrary() {
         </div>
         <nav className="d-flex justify-content-between align-items-center py-4" aria-label="Vocabulary pages"><button className="btn btn-outline-secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageData.limit))}>Previous</button><span className="small text-muted">{offset + 1}–{Math.min(offset + pageData.limit, pageData.total)} of {pageData.total}</span><button className="btn btn-outline-secondary" disabled={offset + pageData.limit >= pageData.total} onClick={() => setOffset(offset + pageData.limit)}>Next</button></nav>
       </>}
-      <p className="small text-muted mt-4 mb-0">The Goethe-Institut word lists are used as references. Translations, examples, and exercises are created independently. This learning resource is not affiliated with or endorsed by Goethe-Institut. <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pa1.html" target="_blank" rel="noreferrer">A1 reference</a> · <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pa2.html" target="_blank" rel="noreferrer">A2 reference</a> · <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pb1.html" target="_blank" rel="noreferrer">B1 reference</a></p>
+      <p className="small text-muted mt-4 mb-0">Sources are shown on individual entries. Goethe-Institut exam vocabulary references: This learning resource is not affiliated with or endorsed by Goethe-Institut. <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pa1.html" target="_blank" rel="noreferrer">A1 reference</a> · <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pa2.html" target="_blank" rel="noreferrer">A2 reference</a> · <a href="https://www.goethe.de/ins/us/en/spr/prf/ueb/pb1.html" target="_blank" rel="noreferrer">B1 reference</a></p>
     </div>
   );
 }

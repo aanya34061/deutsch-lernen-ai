@@ -569,7 +569,7 @@ export default function VocabularyPage({ currentLevel }) {
     <div className="container-fluid p-0">
       <div className="d-flex gap-2 border-bottom mb-4" role="tablist" aria-label="Vocabulary sections">
         <button type="button" role="tab" aria-selected={section === 'library'} className={`btn rounded-0 ${section === 'library' ? 'btn-primary' : 'btn-outline-secondary border-0'}`} onClick={() => setSection('library')}>
-          <i className="bi bi-book-half me-2" />Goethe Vocabulary A1–B1
+          <i className="bi bi-book-half me-2" />Vocabulary Library A1–B1
         </button>
         <button type="button" role="tab" aria-selected={section === 'deck'} className={`btn rounded-0 ${section === 'deck' ? 'btn-primary' : 'btn-outline-secondary border-0'}`} onClick={() => setSection('deck')}>
           <i className="bi bi-collection me-2" />My Words
