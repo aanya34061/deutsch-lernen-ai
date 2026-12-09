@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from bson import ObjectId
 
+from app.config import settings
 from app.database import get_db
 from app.security import current_user_id
 from app.services.ollama_service import OllamaService
@@ -28,13 +29,13 @@ def _parse_json(text: str) -> Any:
     try:
         return json.loads(value)
     except json.JSONDecodeError:
-        start, end = value.find("{"), value.rfind("}")
-        if start >= 0 and end > start:
-            return json.loads(value[start:end + 1])
-        start, end = value.find("["), value.rfind("]")
-        if start >= 0 and end > start:
-            return json.loads(value[start:end + 1])
-        raise ValueError("The local AI did not return valid JSON.")
+        start = re.search(r"[\[{]", value)
+        if start:
+            try:
+                return json.JSONDecoder().raw_decode(value, start.start())[0]
+            except json.JSONDecodeError:
+                pass
+        raise ValueError("The AI returned incomplete or invalid JSON. Please retry processing.") from None
 
 
 def _sections(text: str) -> List[Dict[str, Any]]:
@@ -127,6 +128,13 @@ def _source_sentence_questions(
 class MaterialIntelligenceService:
     @classmethod
     async def _ask_json(cls, system: str, prompt: str, temperature: float = 0.1) -> Any:
+        if settings.AI_PROVIDER.lower() == "cloudflare-workers-ai":
+            system += (
+                " Return compact, valid JSON only, without Markdown. Aim for under 300 output tokens."
+                " Use at most one entry per list and omit optional fields with no supported content."
+                " Complete the JSON before adding detail."
+            )
+            prompt = prompt[:max(0, min(settings.AI_MAX_INPUT_CHARS, 20_000) - len(system))]
         response = await OllamaService.generate_chat(
             messages=[{"role": "user", "content": prompt}],
             system_prompt=system,
