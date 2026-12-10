@@ -47,8 +47,12 @@ def _password_hash(password: str, salt: bytes) -> str:
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PASSWORD_ITERATIONS).hex()
 
 
+def _secure_auth_cookies() -> bool:
+    return settings.APP_ENV.lower() == "production" or (settings.VERCEL_ENV or "").lower() in {"preview", "production"}
+
+
 def _set_auth_cookies(response: Response, token: str, csrf: str) -> None:
-    secure = settings.APP_ENV.lower() == "production"
+    secure = _secure_auth_cookies()
     common = {"secure": secure, "samesite": "strict", "path": "/", "max_age": settings.SESSION_TTL_DAYS * 86400}
     response.set_cookie(settings.SESSION_COOKIE_NAME, token, httponly=True, **common)
     response.set_cookie("deutsch_csrf", csrf, httponly=False, **common)
@@ -56,7 +60,7 @@ def _set_auth_cookies(response: Response, token: str, csrf: str) -> None:
 
 def _set_csrf_cookie(response: Response, csrf: str) -> None:
     response.set_cookie(
-        "deutsch_csrf", csrf, httponly=False, secure=settings.APP_ENV.lower() == "production",
+        "deutsch_csrf", csrf, httponly=False, secure=_secure_auth_cookies(),
         samesite="strict", path="/", max_age=settings.SESSION_TTL_DAYS * 86400,
     )
 
@@ -66,7 +70,7 @@ def _set_oauth_state_cookie(response: Response, browser_binding: str) -> None:
         OAUTH_STATE_COOKIE_NAME,
         browser_binding,
         httponly=True,
-        secure=settings.APP_ENV.lower() == "production",
+        secure=_secure_auth_cookies(),
         samesite="lax",
         path="/",
         max_age=OAUTH_STATE_TTL_SECONDS,
@@ -77,7 +81,7 @@ def _clear_oauth_state_cookie(response: Response) -> None:
     response.delete_cookie(
         OAUTH_STATE_COOKIE_NAME,
         path="/",
-        secure=settings.APP_ENV.lower() == "production",
+        secure=_secure_auth_cookies(),
         httponly=True,
         samesite="lax",
     )
@@ -219,6 +223,6 @@ async def logout(request: Request, response: Response):
     if token:
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         await get_db().sessions.delete_one({"token_hash": token_hash})
-    response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/", secure=settings.APP_ENV.lower() == "production", httponly=True, samesite="strict")
-    response.delete_cookie("deutsch_csrf", path="/", secure=settings.APP_ENV.lower() == "production", httponly=False, samesite="strict")
+    response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/", secure=_secure_auth_cookies(), httponly=True, samesite="strict")
+    response.delete_cookie("deutsch_csrf", path="/", secure=_secure_auth_cookies(), httponly=False, samesite="strict")
     return {"success": True}

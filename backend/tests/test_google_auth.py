@@ -75,6 +75,19 @@ async def test_google_config_endpoint_reflects_configuration(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_google_state_cookie_is_secure_on_vercel_preview(monkeypatch):
+    _configure_google(monkeypatch)
+    monkeypatch.setattr(settings, "APP_ENV", "development")
+    monkeypatch.setattr(settings, "VERCEL_ENV", "preview")
+    origin = "https://preview.example.com"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as ac:
+        start = await ac.post("/api/v1/auth/google/start", json={}, headers={"Origin": origin})
+        assert start.status_code == 200
+        attributes = start.headers["set-cookie"].lower().split("; ")[1:]
+        assert {"secure", "httponly", "samesite=lax"}.issubset(attributes)
+
+
+@pytest.mark.asyncio
 async def test_google_new_user_registration_protected_routes_and_logout(monkeypatch):
     _configure_google(monkeypatch)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
