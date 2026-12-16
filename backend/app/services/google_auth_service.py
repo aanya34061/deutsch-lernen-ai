@@ -339,7 +339,7 @@ def _username_base_from_email(email: str) -> str:
 
 
 async def _update_existing_google_account(account: dict, profile: dict, link_google: bool) -> dict:
-    if account.get("disabled") is True:
+    if account.get("age_band") == "child" or account.get("disabled") is True:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account is unavailable. Please contact support.",
@@ -411,6 +411,7 @@ async def find_or_create_google_account(profile: dict) -> tuple[dict, bool]:
             "email_verified": True,
             "google_sub": profile["sub"],
             "picture": profile.get("picture"),
+            "age_band": "adult",
             "auth_provider": "google",
             "auth_providers": ["google"],
             "role": "learner",

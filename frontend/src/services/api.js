@@ -37,9 +37,9 @@ export const authenticate = async (endpoint, credentials) => {
   return result;
 };
 export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
-export const startGoogleAuth = async (redirectTo = '/') => {
+export const startGoogleAuth = async (redirectTo, ageBand) => {
   const redirectUri = `${window.location.origin}/auth/google/callback`;
-  return (await api.post('/auth/google/start', { policy_version: policyVersion, redirect_to: redirectTo, redirect_uri: redirectUri })).data;
+  return (await api.post('/auth/google/start', { age_band: ageBand, policy_version: policyVersion, redirect_to: redirectTo, redirect_uri: redirectUri })).data;
 };
 export const completeGoogleAuth = async (payload) => {
   const result = (await api.post('/auth/google/callback', payload)).data;

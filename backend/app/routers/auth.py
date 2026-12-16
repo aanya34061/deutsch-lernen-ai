@@ -2,7 +2,8 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Literal
+from bson import ObjectId
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -36,10 +37,12 @@ from app.policy import PolicyVersion, acceptance
 
 
 class Registration(Credentials):
+    age_band: Literal["adult"]
     policy_version: PolicyVersion
 
 
 class GoogleStartRequest(BaseModel):
+    age_band: Literal["adult"]
     policy_version: PolicyVersion
     redirect_to: Optional[str] = Field(default="/", max_length=256)
     redirect_uri: Optional[str] = Field(default=None, max_length=512)
@@ -100,6 +103,7 @@ async def register(data: Registration, response: Response):
     username = data.username.strip().lower()
     salt = secrets.token_bytes(16)
     account = {
+        "age_band": data.age_band,
         "policy_acceptance": acceptance(data.policy_version, "registration"),
         "username": username,
         "name": (data.name or username).strip(),
@@ -188,6 +192,8 @@ async def google_callback(data: GoogleCallbackRequest, request: Request, respons
     if not data.code or not data.code.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing Google authorization code.")
 
+    if (state_doc.get("policy_acceptance") or {}).get("version") != "2026-12-16.preview.2":
+        raise HTTPException(400, "Restart Google sign-in to confirm eligibility.")
     raw_id_token = await exchange_google_code(
         code=data.code.strip(),
         code_verifier=state_doc["code_verifier"],
@@ -240,3 +246,70 @@ async def logout(request: Request, response: Response):
     response.delete_cookie(settings.SESSION_COOKIE_NAME, path="/", secure=_secure_auth_cookies(), httponly=True, samesite="strict")
     response.delete_cookie("deutsch_csrf", path="/", secure=_secure_auth_cookies(), httponly=False, samesite="strict")
     return {"success": True}
+
+
+class AdultDeclaration(BaseModel):
+    age_band: Literal["adult"]
+    policy_version: PolicyVersion
+
+
+@router.post("/eligibility")
+async def eligibility(data: AdultDeclaration):
+    result = await get_db().accounts.update_one(
+        {"_id": ObjectId(current_user()["id"]), "age_band": {"$exists": False}},
+        {"$set": {"age_band": data.age_band, "policy_acceptance": acceptance(data.policy_version, "eligibility")}},
+    )
+    if not result.modified_count:
+        raise HTTPException(409, "Eligibility already recorded.")
+    return {"updated": True}
+
+
+class GuardianConsent(BaseModel):
+    policy_version: PolicyVersion
+    consent: Literal[True]
+
+
+@router.get("/family")
+async def family():
+    db = get_db()
+    owner = current_user()["id"]
+    profiles = await db.accounts.find({"guardian_id": owner}, {"username": 1, "withdrawn": 1, "_id": 0}).to_list(100)
+    review = await db.guardian_reviews.find_one({"_id": owner, "expires": {"$gt": datetime.now(timezone.utc)}})
+    return {"profiles": profiles, "approved": bool(review), "reference": owner}
+
+
+@router.post("/family", status_code=201)
+async def new_profile(data: GuardianConsent):
+    db = get_db()
+    owner = current_user()["id"]
+    # Each independently verified relationship permits exactly one creation.
+    review = await db.guardian_reviews.find_one_and_delete(
+        {"_id": owner, "expires": {"$gt": datetime.now(timezone.utc)}})
+    if not review:
+        raise HTTPException(403, "Complete guardian verification before creating a profile.")
+    password = secrets.token_urlsafe(18)
+    salt = secrets.token_bytes(16)
+    username = "study_" + secrets.token_hex(10)
+    await db.accounts.insert_one({
+        "username": username, "name": "Learner", "role": "learner", "age_band": "child",
+        "guardian_id": owner, "guardian_review": review,
+        "guardian_consent": acceptance(data.policy_version, "family_lessons"),
+        "password_hash": _password_hash(password, salt), "password_salt": salt.hex(),
+        "password_iterations": _PASSWORD_ITERATIONS, "auth_provider": "local",
+        "created_at": datetime.now(timezone.utc), "disabled": False,
+    })
+    return {"username": username, "password": password}
+
+
+@router.post("/family/{username}/{action}")
+async def manage_profile(username: str, action: Literal["withdraw", "delete"]):
+    db = get_db()
+    owned = {"username": username, "guardian_id": current_user()["id"], "age_band": "child"}
+    profile = await db.accounts.find_one_and_update(owned, {"$set": {"disabled": True, "withdrawn": True}})
+    if not profile:
+        raise HTTPException(404, "Profile unavailable.")
+    await db.sessions.delete_many({"account_id": profile["_id"]})
+    if action == "delete":
+        # Family profiles have read-only curriculum access and no server-side study history.
+        await db.accounts.delete_one({**owned, "_id": profile["_id"]})
+    return {"action": action}

@@ -59,8 +59,13 @@ def _require_admin() -> dict:
     return user
 
 
+INTERNATIONAL_SALES = False
+
+
 @router.get("/pricing")
 async def pricing(country_code: str = Query(..., min_length=2, max_length=2)):
+    if not INTERNATIONAL_SALES and country_code.upper() != "IN":
+        raise HTTPException(403, "New purchases are available in India only.")
     price = await price_for_country(country_code)
     now = datetime.now(timezone.utc)
     quote = {**price, "user_id": current_user_id(), "created_at": now, "expires_at": now + timedelta(minutes=10)}
@@ -75,6 +80,8 @@ async def get_subscription_status():
 
 @router.post("/orders", status_code=201)
 async def create_order(body: OrderRequest, request: Request):
+    if not INTERNATIONAL_SALES and body.country_code.upper() != "IN":
+        raise HTTPException(403, "New purchases are available in India only.")
     origin = request.headers.get("origin")
     quote = await get_db().price_quotes.find_one({
         "_id": ObjectId(body.quote_id), "user_id": current_user_id(),

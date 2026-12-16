@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar';
 import Footer from './components/Footer';
 import LoadingState from './components/LoadingState';
 import { MotionPage } from './components/ui/MotionPrimitives';
+const Family = lazy(()=>import('./pages/Family'))
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const LibraryPage = lazy(() => import('./pages/LibraryPage'));
 const NotesPage = lazy(() => import('./pages/NotesPage'));
@@ -88,7 +89,7 @@ export default function App({ initialUser = null } = {}) {
   }, [location.pathname, seoPage, currentUser]);
 
   const fetchData = useCallback(async () => {
-    if (!currentUser) return;
+    if (currentUser?.age_band !== 'adult') return;
     setLoading(true);
     setError(null);
     setMongoUnavailable(false);
@@ -125,12 +126,12 @@ export default function App({ initialUser = null } = {}) {
   }, [fetchData, currentUser]);
 
   useEffect(() => {
-    if (!currentUser) { setSubscriptionStatus(null); return; }
+    if (currentUser?.age_band !== 'adult') { setSubscriptionStatus(null); return; }
     refreshSubscriptionStatus().catch(() => setSubscriptionStatus({ is_active: false, status: 'free' }));
   }, [currentUser, location.pathname, refreshSubscriptionStatus]);
 
   useEffect(() => {
-    if (currentUser) trackPageView(location.pathname).catch(() => {});
+    if (currentUser?.age_band === 'adult') trackPageView(location.pathname).catch(() => {});
   }, [location.pathname, currentUser]);
 
   useEffect(() => {
@@ -187,6 +188,10 @@ export default function App({ initialUser = null } = {}) {
     );
   }
 
+  if (currentUser.age_band !== 'adult' || location.search === '?family') {
+    return <Suspense fallback={<p>Loading…</p>}><Family band={currentUser.age_band} logout={handleLogout}/></Suspense>
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="layout-wrapper">
@@ -198,6 +203,7 @@ export default function App({ initialUser = null } = {}) {
           onClose={() => setMobileSidebarOpen(false)}
         />
         <div className="main-content">
+          <a className="px-3 small" href="/settings?family">Family study and consent</a>
           <Header
             currentLevel={currentLevel}
             onLevelChange={handleLevelChange}

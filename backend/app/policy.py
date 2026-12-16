@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-PolicyVersion = Literal["2026-12-16.preview.1"]
+PolicyVersion = Literal["2026-12-16.preview.2"]
 
 
 def acceptance(version: PolicyVersion, purpose: str) -> dict:

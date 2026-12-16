@@ -59,6 +59,7 @@ def public_account(account: dict) -> dict:
     username = account["username"]
     return {
         "id": str(account["_id"]),
+        "age_band": account.get("age_band", "unknown"),
         "username": username,
         "name": account.get("name") or username,
         "email": account.get("email"),
@@ -73,6 +74,14 @@ def public_account(account: dict) -> dict:
 
 async def authenticate_request(request: Request) -> tuple[Optional[dict], Optional[contextvars.Token], Optional[contextvars.Token]]:
     path = request.url.path
+    if path in {"/api/v1/auth/register", "/api/v1/auth/google/start", "/api/v1/auth/google/callback"}:
+        existing = request.cookies.get(settings.SESSION_COOKIE_NAME)
+        if existing:
+            active = await get_db().sessions.find_one({
+                "token_hash": _token_hash(existing), "expires_at": {"$gt": datetime.now(timezone.utc)}
+            })
+            if active and await get_db().accounts.find_one({"_id": active["account_id"], "age_band": "child"}):
+                raise HTTPException(403, "Family profiles cannot register or link Google accounts.")
     if path in {
         "/api/v1/health",
         "/api/v1/auth/register",
@@ -117,6 +126,17 @@ async def authenticate_request(request: Request) -> tuple[Optional[dict], Option
     account = await get_db().accounts.find_one({"_id": session["account_id"], "disabled": {"$ne": True}})
     if not account:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is unavailable. Please log in again.")
+    band = account.get("age_band")
+    basic = {"/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/csrf"}
+    if band == "child":
+        # Deny new endpoints by default. No activity telemetry, free text, media or payments.
+        if not account.get("guardian_id") or not account.get("guardian_consent") or account.get("withdrawn"):
+            raise HTTPException(403, "Guardian consent is required.")
+        if path not in basic and not (request.method == "GET" and
+                (path == "/api/v1/lessons" or path.startswith("/api/v1/lessons/"))):
+            raise HTTPException(403, "Unavailable in family study mode.")
+    elif band != "adult" and path not in basic | {"/api/v1/auth/eligibility"}:
+        raise HTTPException(403, "Please confirm your age group first.")
     user = public_account(account)
     return user, _current_user_id.set(user["id"]), _current_user.set(user)
 

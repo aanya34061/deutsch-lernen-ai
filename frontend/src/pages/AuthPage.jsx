@@ -34,6 +34,7 @@ export default function AuthPage({ onAuthenticated }) {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [age,setAge] = useState('')
   const [accepted, setAccepted] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(isCallbackRoute);
   const [googleConfigLoading, setGoogleConfigLoading] = useState(!isCallbackRoute);
@@ -143,7 +144,7 @@ export default function AuthPage({ onAuthenticated }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (mode === "register" && !accepted) return setError("Please review and accept the terms.");
+    if (mode === "register" && (!accepted || age !== 'adult')) return setError("Please review and accept the terms.");
     if (busy || googleBusy || authLockRef.current) return;
     authLockRef.current = true;
     setError('');
@@ -153,7 +154,7 @@ export default function AuthPage({ onAuthenticated }) {
       const user = await authenticate(mode === 'login' ? 'login' : 'register', {
         username: username.trim(),
         password,
-        ...(mode === 'register' ? { name: name.trim() || undefined } : {}),
+        ...(mode === 'register' ? { age_band: age, name: name.trim() || undefined } : {}),
       });
       onAuthenticated(user);
     } catch (requestError) {
@@ -165,14 +166,14 @@ export default function AuthPage({ onAuthenticated }) {
   };
 
   const handleGoogleSignIn = async () => {
-    if (busy || googleBusy || authLockRef.current || !googleEnabled) return;
+    if (!accepted || age !== 'adult' || busy || googleBusy || authLockRef.current || !googleEnabled) return;
     authLockRef.current = true;
     setError('');
     setSuccessMessage('');
     setGoogleBusy(true);
     try {
       const redirectTo = sanitizeRedirectPath(`${location.pathname}${location.search}`);
-      const { authorization_url: authorizationUrl } = await startGoogleAuth(redirectTo);
+      const { authorization_url: authorizationUrl } = await startGoogleAuth(redirectTo, age);
       if (!authorizationUrl) {
         throw new Error('Missing Google authorization URL.');
       }
@@ -294,7 +295,14 @@ export default function AuthPage({ onAuthenticated }) {
                 {successMessage && <AlertMessage type="success" message={successMessage} />}
                 {error && <AlertMessage type="danger" message={error} />}
 
-                <div className="mb-3">
+                <label className="w-100 mb-2">For registration or Google sign-in
+                  <select className="form-select" value={age} onChange={e=>{setAge(e.target.value);setAccepted(false)}}>
+                    <option value="">Choose an age group</option><option value="child">Under 18</option><option value="adult">18 or older</option>
+                  </select>
+                </label>
+                <p><a href="/learn-german-a1">Learn free without an account</a></p>
+                {age==='child' && <p>Ask a parent or legal guardian to open Family study in their own account. Use your generated family username and password on the <a href="/login">sign-in page</a>. No name, birth date or Google account needed.</p>}
+                {age==='adult' && <div className="mb-3">
                   {!isCallbackRoute && <div className="mb-3">
                     <label><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} /> For registration or Google sign-in, I agree to the Terms and acknowledge the Privacy Policy.</label>
                     <a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
@@ -309,7 +317,7 @@ export default function AuthPage({ onAuthenticated }) {
                       Google sign-in is unavailable until server OAuth credentials are configured.
                     </div>
                   )}
-                </div>
+                </div>}
 
                 <div className="d-flex align-items-center my-3" aria-hidden="true">
                   <hr className="flex-grow-1 m-0" />
@@ -317,7 +325,7 @@ export default function AuthPage({ onAuthenticated }) {
                   <hr className="flex-grow-1 m-0" />
                 </div>
 
-                <form onSubmit={submit}>
+                {(mode==='login'||age==='adult') && <form onSubmit={submit}>
                   <AnimatePresence initial={false}>
                     {mode === 'register' && (
                       <motion.div
@@ -386,7 +394,7 @@ export default function AuthPage({ onAuthenticated }) {
                   >
                     {busy ? 'Authenticating…' : mode === 'login' ? 'Sign in' : 'Create account'}
                   </motion.button>
-                </form>
+                </form>}
 
                 <button
                   className="btn btn-link w-100 mt-2 text-decoration-none small"
