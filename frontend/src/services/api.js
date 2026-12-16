@@ -14,8 +14,11 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  if (csrfToken && !['get', 'head', 'options'].includes((config.method || 'get').toLowerCase())) {
-    config.headers['X-CSRF-Token'] = csrfToken;
+  // A restored session or a refresh in another tab can replace the in-memory token.
+  const cookieToken = typeof document !== 'undefined' && document.cookie.match(/(?:^|; *)deutsch_csrf=([^;]+)/)?.[1];
+  const token = cookieToken || csrfToken;
+  if (token && !['get', 'head', 'options'].includes((config.method || 'get').toLowerCase())) {
+    config.headers['X-CSRF-Token'] = token;
   }
   return config;
 });
