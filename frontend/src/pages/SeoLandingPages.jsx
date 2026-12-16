@@ -240,7 +240,7 @@ export function SeoLandingPage({ page }) {
   return (
     <div className="seo-site-shell">
       <header className="seo-site-header">
-        <a className="seo-brand" href="/" aria-label="DL DeutschLernen AI home"><span className="app-header-mark">DL</span><strong>DeutschLernen AI</strong></a>
+        <a className="seo-brand" href="/"><span className="app-header-mark">DL</span><strong>DeutschLernen AI</strong></a>
         <nav aria-label="Main navigation" className="seo-main-nav">
           <a href="/learn-german-a1">A1</a><a href="/learn-german-a2">A2</a><a href="/learn-german-b1">B1</a>
           <a href="/german-grammar">Grammar</a><a href="/goethe-exam-preparation">Goethe practice</a>
