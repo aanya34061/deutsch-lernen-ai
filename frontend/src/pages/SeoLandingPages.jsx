@@ -2,10 +2,13 @@ import React, { useEffect } from 'react';
 
 export const SEO_SITE_URL = (import.meta.env.VITE_SITE_URL || 'https://deutsch-lernen-ai.vercel.app').replace(/\/+$/, '');
 
+import { policies, policyVersion } from './policies'
+import PolicyLinks from './PolicyLinks'
 export const SEO_PAGES = [
+  ...policies,
   {
     path: '/', slug: 'learn-german-online', label: 'Learn German online',
-    title: 'Learn German Online for Free | DeutschLernen AI',
+    title: 'Learn German Online | Free Study Guides | DeutschLernen AI',
     description: 'Learn German online with structured A1, A2, and B1 lessons, grammar, vocabulary, reading, listening, writing, and speaking practice.',
     h1: 'Learn German online, one useful step at a time',
     intro: 'Build practical German skills with a guided A1–B1 curriculum and focused practice. Start with everyday language, strengthen grammar and vocabulary, then work across reading, listening, writing, and speaking.',
@@ -195,7 +198,7 @@ export function buildSeoJsonLd(page) {
     { '@type': 'WebPage', '@id': `${canonical}#webpage`, url: canonical, name: page.title, description: page.description, isPartOf: { '@id': `${SEO_SITE_URL}/#website` }, inLanguage: 'en' },
     { '@type': 'BreadcrumbList', itemListElement: items },
   ];
-  if (page.path === '/') graph.unshift({ '@type': 'Organization', '@id': `${SEO_SITE_URL}/#organization`, name: 'DeutschLernen AI', url: SEO_SITE_URL });
+  if (page.path === '/') graph.pop();
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
@@ -214,7 +217,7 @@ export function SeoLandingPage({ page }) {
     document.title = page.title;
     document.documentElement.lang = 'en';
     updateMeta('description', page.description);
-    updateMeta('robots', 'index,follow,max-image-preview:large');
+    updateMeta('robots', import.meta.env.VITE_PREVIEW ? 'noindex,nofollow' : 'index,follow,max-image-preview:large');
     const canonicalHref = `${SEO_SITE_URL}${page.path}`;
     let canonical = document.head.querySelector('link[rel="canonical"]');
     if (!canonical) {
@@ -251,7 +254,12 @@ export function SeoLandingPage({ page }) {
             {page.path !== '/' && <li className="breadcrumb-item active" aria-current="page">{page.label}</li>}
           </ol>
         </nav>
-        <section className="seo-hero mb-5">
+        {page.sections ? <article style={{maxWidth:'68ch',margin:'auto',overflowWrap:'anywhere'}}>
+          <h1>{page.label}</h1>
+          <p>Review draft · Version {policyVersion} · Proposed effective date 16 December 2026, subject to approval. This draft is not in force.</p>
+          {page.sections.map(([title,text])=><section className="my-4" key={title}><h2 className="h4">{title}</h2><p>{text}</p></section>)}
+          <a href="/contact">Contact Us and Grievance Redressal</a>
+        </article> : <><section className="seo-hero mb-5">
           <p className="seo-eyebrow">GERMAN LEARNING · A1–B1</p>
           <h1>{page.h1}</h1>
           <p className="seo-intro">{page.intro}</p>
@@ -291,8 +299,8 @@ export function SeoLandingPage({ page }) {
             </section>
           </aside>
         </div>
-      </main>
-      <footer className="seo-site-footer"><span><strong>DeutschLernen AI</strong> · Independent German self-study resource</span><span>Practice activities do not provide official CEFR certification.</span></footer>
+      </>}</main>
+      <footer className="seo-site-footer"><span><strong>DeutschLernen AI</strong> · Independent German self-study resource</span><span>Practice activities do not provide official CEFR certification.</span><PolicyLinks /></footer>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
     </div>
   );

@@ -32,7 +32,15 @@ class Credentials(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=80)
 
 
+from app.policy import PolicyVersion, acceptance
+
+
+class Registration(Credentials):
+    policy_version: PolicyVersion
+
+
 class GoogleStartRequest(BaseModel):
+    policy_version: PolicyVersion
     redirect_to: Optional[str] = Field(default="/", max_length=256)
     redirect_uri: Optional[str] = Field(default=None, max_length=512)
 
@@ -88,10 +96,11 @@ def _clear_oauth_state_cookie(response: Response) -> None:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(data: Credentials, response: Response):
+async def register(data: Registration, response: Response):
     username = data.username.strip().lower()
     salt = secrets.token_bytes(16)
     account = {
+        "policy_acceptance": acceptance(data.policy_version, "registration"),
         "username": username,
         "name": (data.name or username).strip(),
         "password_salt": salt.hex(),
@@ -145,12 +154,13 @@ async def google_config():
 
 
 @router.post("/google/start")
-async def google_start(request: Request, response: Response, data: Optional[GoogleStartRequest] = None):
-    payload = data or GoogleStartRequest()
+async def google_start(request: Request, response: Response, data: GoogleStartRequest):
+    payload = data
     authorization_url, browser_binding = await create_google_authorization_request(
         request,
         redirect_to=payload.redirect_to,
         requested_redirect_uri=payload.redirect_uri,
+        policy_acceptance=acceptance(payload.policy_version, "google"),
     )
     _set_oauth_state_cookie(response, browser_binding)
     return {"authorization_url": authorization_url}
@@ -184,7 +194,11 @@ async def google_callback(data: GoogleCallbackRequest, request: Request, respons
         redirect_uri=state_doc["redirect_uri"],
     )
     profile = await verify_google_id_token(raw_id_token, state_doc["nonce_hash"])
+    if not state_doc.get("policy_acceptance"):
+        raise HTTPException(status_code=400, detail="Restart Google sign-in to review the current terms.")
     account, is_new_user = await find_or_create_google_account(profile)
+    if is_new_user:
+        await get_db().accounts.update_one({"_id": account["_id"]}, {"$set": {"policy_acceptance": state_doc["policy_acceptance"]}})
 
     token, csrf, _ = await create_session(account["_id"])
     _set_auth_cookies(response, token, csrf)

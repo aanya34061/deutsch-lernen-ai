@@ -26,7 +26,9 @@ export const refreshCsrfToken = async () => {
   csrfToken = result.csrf_token;
   return csrfToken;
 };
+import { policyVersion } from '../pages/policies'
 export const authenticate = async (endpoint, credentials) => {
+  if (endpoint === 'register') credentials = {...credentials, policy_version: policyVersion};
   const result = (await api.post(`/auth/${endpoint}`, credentials)).data;
   csrfToken = result.csrf_token;
   return result;
@@ -34,7 +36,7 @@ export const authenticate = async (endpoint, credentials) => {
 export const getGoogleAuthConfig = async () => (await api.get('/auth/google/config')).data;
 export const startGoogleAuth = async (redirectTo = '/') => {
   const redirectUri = `${window.location.origin}/auth/google/callback`;
-  return (await api.post('/auth/google/start', { redirect_to: redirectTo, redirect_uri: redirectUri })).data;
+  return (await api.post('/auth/google/start', { policy_version: policyVersion, redirect_to: redirectTo, redirect_uri: redirectUri })).data;
 };
 export const completeGoogleAuth = async (payload) => {
   const result = (await api.post('/auth/google/callback', payload)).data;
@@ -72,7 +74,7 @@ export const getSubscriptionPricing = async (country_code) => (await api.get('/s
 export const getSubscriptionStatus = async () => (await api.get('/subscription/status')).data;
 // Order initialization includes MongoDB persistence plus the Razorpay API call;
 // keep the normal API timeout short while allowing this checkout request 30s.
-export const createSubscriptionOrder = async (country_code, quote_id) => (await api.post('/subscription/orders', { country_code, quote_id }, { timeout: 30000 })).data;
+export const createSubscriptionOrder = async (country_code, quote_id) => (await api.post('/subscription/orders', { country_code, quote_id, policy_version: policyVersion }, { timeout: 30000 })).data;
 export const verifyRazorpayPayment = async (payload) => (await api.post('/subscription/razorpay/verify', payload)).data;
 export const capturePayPalOrder = async (order_id) => (await api.post('/subscription/paypal/capture', { order_id }, { timeout: 30000 })).data;
 export const getOwnPayment = async (paymentId) => (await api.get(`/subscription/payments/${paymentId}`)).data;

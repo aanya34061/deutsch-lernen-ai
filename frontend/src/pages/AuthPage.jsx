@@ -34,6 +34,7 @@ export default function AuthPage({ onAuthenticated }) {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(isCallbackRoute);
   const [googleConfigLoading, setGoogleConfigLoading] = useState(!isCallbackRoute);
   const [googleEnabled, setGoogleEnabled] = useState(false);
@@ -142,6 +143,7 @@ export default function AuthPage({ onAuthenticated }) {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (mode === "register" && !accepted) return setError("Please review and accept the terms.");
     if (busy || googleBusy || authLockRef.current) return;
     authLockRef.current = true;
     setError('');
@@ -242,7 +244,7 @@ export default function AuthPage({ onAuthenticated }) {
           transition={{ duration: 0.5, ease: easeArchitectural }}
         >
           <span className="dashboard-level-badge">
-            <i className="bi bi-cpu-fill" /> CEFR A1–C2 LANGUAGE ENGINE
+            <i className="bi bi-cpu-fill" /> CEFR A1–B1 LANGUAGE ENGINE
           </span>
           <h2>Precision German mastery, engineered for focus.</h2>
           <p>
@@ -285,7 +287,7 @@ export default function AuthPage({ onAuthenticated }) {
                   <p className="text-muted small mb-0">
                     {mode === 'login'
                       ? 'Continue your German curriculum, mock exams, and study library.'
-                      : 'Start tracking progress across A1–C2 competencies.'}
+                      : 'Start tracking progress across A1–B1 competencies.'}
                   </p>
                 </div>
 
@@ -293,10 +295,14 @@ export default function AuthPage({ onAuthenticated }) {
                 {error && <AlertMessage type="danger" message={error} />}
 
                 <div className="mb-3">
+                  {!isCallbackRoute && <div className="mb-3">
+                    <label><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} /> For registration or Google sign-in, I agree to the Terms and acknowledge the Privacy Policy.</label>
+                    <a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+                  </div>}
                   <GoogleSignInButton
                     onClick={handleGoogleSignIn}
                     loading={googleBusy}
-                    disabled={isProcessing || googleConfigLoading || !googleEnabled}
+                    disabled={!accepted || isProcessing || googleConfigLoading || !googleEnabled}
                   />
                   {!googleConfigLoading && !googleEnabled && (
                     <div className="form-text text-muted text-center mt-2">

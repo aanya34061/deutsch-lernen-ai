@@ -30,6 +30,7 @@ function RouteEntry() {
     if (page) {
       if (location.pathname === '/' && !rootSessionCheck.current && !App) {
         rootSessionCheck.current = true;
+        if (!document.cookie.includes('deutsch_csrf=')) return;
         getCurrentUser().then((user) => {
           if (user) loadApplication(user);
         }).catch(() => {});

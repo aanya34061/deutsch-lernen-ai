@@ -34,7 +34,7 @@ async def client():
             "password": "Test-Passphrase-4921!",
             "name": "Test Learner",
         }
-        registered = await ac.post("/api/v1/auth/register", json=credentials)
+        registered = await ac.post("/api/v1/auth/register", json={"policy_version": "2026-12-16.preview.1", **credentials})
         assert registered.status_code == 201
         ac.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
         ac.user_id = registered.json()["id"]

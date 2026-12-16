@@ -6,31 +6,31 @@ import Sidebar from './components/Sidebar';
 import Footer from './components/Footer';
 import LoadingState from './components/LoadingState';
 import { MotionPage } from './components/ui/MotionPrimitives';
-import Dashboard from './pages/Dashboard';
-import LibraryPage from './pages/LibraryPage';
-import NotesPage from './pages/NotesPage';
-import QuestionBankPage from './pages/QuestionBankPage';
-import LessonsPage from './pages/LessonsPage';
-import LessonDetailPage from './pages/LessonDetailPage';
-import VocabularyPage from './pages/VocabularyPage';
-import GermanLevelsPage from './pages/GermanLevelsPage';
-import PracticeReadingPage from './pages/PracticeReadingPage';
-import PracticeListeningPage from './pages/PracticeListeningPage';
-import PracticeWritingPage from './pages/PracticeWritingPage';
-import PracticeSpeakingPage from './pages/PracticeSpeakingPage';
-import TutorPage from './pages/TutorPage';
-import ProgressPage from './pages/ProgressPage';
-import SettingsPage from './pages/SettingsPage';
-import AdminPage from './pages/AdminPage';
-import AdminSubscriptionsPage from './pages/AdminSubscriptionsPage';
-import AdminVocabularyPage from './pages/AdminVocabularyPage';
-import SubscriptionPage from './pages/SubscriptionPage';
-import PaymentResultPage from './pages/PaymentResultPage';
-import SubscriptionStatusPage from './pages/SubscriptionStatusPage';
-import GoetheExamPage from './pages/GoetheExamPage';
-import GoetheAttemptPage from './pages/GoetheAttemptPage';
-import GoetheResultPage from './pages/GoetheResultPage';
-import AdminGoethePage from './pages/AdminGoethePage';
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const LibraryPage = lazy(() => import('./pages/LibraryPage'));
+const NotesPage = lazy(() => import('./pages/NotesPage'));
+const QuestionBankPage = lazy(() => import('./pages/QuestionBankPage'));
+const LessonsPage = lazy(() => import('./pages/LessonsPage'));
+const LessonDetailPage = lazy(() => import('./pages/LessonDetailPage'));
+const VocabularyPage = lazy(() => import('./pages/VocabularyPage'));
+const GermanLevelsPage = lazy(() => import('./pages/GermanLevelsPage'));
+const PracticeReadingPage = lazy(() => import('./pages/PracticeReadingPage'));
+const PracticeListeningPage = lazy(() => import('./pages/PracticeListeningPage'));
+const PracticeWritingPage = lazy(() => import('./pages/PracticeWritingPage'));
+const PracticeSpeakingPage = lazy(() => import('./pages/PracticeSpeakingPage'));
+const TutorPage = lazy(() => import('./pages/TutorPage'));
+const ProgressPage = lazy(() => import('./pages/ProgressPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const AdminSubscriptionsPage = lazy(() => import('./pages/AdminSubscriptionsPage'));
+const AdminVocabularyPage = lazy(() => import('./pages/AdminVocabularyPage'));
+const SubscriptionPage = lazy(() => import('./pages/SubscriptionPage'));
+const PaymentResultPage = lazy(() => import('./pages/PaymentResultPage'));
+const SubscriptionStatusPage = lazy(() => import('./pages/SubscriptionStatusPage'));
+const GoetheExamPage = lazy(() => import('./pages/GoetheExamPage'));
+const GoetheAttemptPage = lazy(() => import('./pages/GoetheAttemptPage'));
+const GoetheResultPage = lazy(() => import('./pages/GoetheResultPage'));
+const AdminGoethePage = lazy(() => import('./pages/AdminGoethePage'));
 import PremiumFeatureLock from './components/PremiumFeatureLock';
 import { getHealth, getDashboardSummary, updateLearnerLevel, getCurrentUser, refreshCsrfToken, logout, trackPageView, getSubscriptionStatus } from './services/api';
 import { getSeoPage, SeoLandingPage } from './pages/SeoLandingPages';
@@ -83,7 +83,7 @@ export default function App({ initialUser = null } = {}) {
       document.head.appendChild(robots);
     }
     robots.content = 'noindex,nofollow';
-    document.title = `${location.pathname === '/login' ? 'Sign in' : 'Learning workspace'} | DeutschLernen AI`;
+    document.title = `${location.pathname === '/login' ? 'Sign in' : location.pathname === '/register' ? 'Create account' : 'Learning workspace'} | DeutschLernen AI`;
     document.head.querySelector('link[rel="canonical"]')?.remove();
   }, [location.pathname, seoPage, currentUser]);
 
@@ -210,7 +210,7 @@ export default function App({ initialUser = null } = {}) {
           <main className="content-body">
             <AnimatePresence mode="wait">
               <MotionPage key={location.pathname}>
-                <Routes location={location}>
+                <Suspense fallback={<div role="status">Loading…</div>}><Routes location={location}>
                   <Route path="/subscription" element={<SubscriptionPage />} />
                   <Route path="/checkout" element={<SubscriptionPage checkoutMode />} />
                   <Route path="/subscription/status" element={<SubscriptionStatusPage />} />
@@ -325,7 +325,7 @@ export default function App({ initialUser = null } = {}) {
 
                   {/* Fallback */}
                   <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
+                </Routes></Suspense>
               </MotionPage>
             </AnimatePresence>
           </main>

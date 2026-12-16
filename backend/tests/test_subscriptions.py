@@ -58,7 +58,7 @@ async def test_price_quote_drives_paypal_local_currency_order(client: AsyncClien
 
     provider_order = {"id": "paypal-order-local-currency", "links": [{"rel": "approve", "href": "https://paypal.invalid/approve"}]}
     with patch("app.services.payment_service._paypal_request", new=AsyncMock(return_value=provider_order)) as paypal:
-        order_response = await client.post("/api/v1/subscription/orders", json={"country_code": "DE", "quote_id": quote["quote_id"]})
+        order_response = await client.post("/api/v1/subscription/orders", json={"policy_version": "2026-12-16.preview.1", "country_code": "DE", "quote_id": quote["quote_id"]})
     assert order_response.status_code == 201
     create_call = paypal.await_args
     assert create_call.args[:2] == ("POST", "/v2/checkout/orders")
@@ -165,7 +165,7 @@ async def test_payment_status_snapshot_reflects_capture_and_activation_after_ref
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://other-user") as other_client:
         credentials = {"username": "other-payment-owner", "password": "Test-Passphrase-4921!", "name": "Other"}
-        registered = await other_client.post("/api/v1/auth/register", json=credentials)
+        registered = await other_client.post("/api/v1/auth/register", json={"policy_version": "2026-12-16.preview.1", **credentials})
         assert registered.status_code == 201
         other_client.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
         hidden = await other_client.get(f"/api/v1/subscription/payments/{payment.inserted_id}/status")

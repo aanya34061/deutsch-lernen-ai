@@ -110,6 +110,7 @@ def resolve_redirect_uri(request: Request, requested_redirect_uri: Optional[str]
 
 async def create_google_authorization_request(
     request: Request,
+    policy_acceptance: Optional[dict] = None,
     redirect_to: Optional[str] = None,
     requested_redirect_uri: Optional[str] = None,
 ) -> tuple[str, str]:
@@ -139,6 +140,7 @@ async def create_google_authorization_request(
         "code_verifier": code_verifier,
         "redirect_uri": redirect_uri,
         "redirect_to": safe_redirect_to,
+        "policy_acceptance": policy_acceptance,
         "browser_binding_hash": _hash_secret(browser_binding),
         "created_at": now,
         "expires_at": now + timedelta(seconds=OAUTH_STATE_TTL_SECONDS),

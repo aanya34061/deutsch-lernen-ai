@@ -31,6 +31,7 @@ function currencyLabel(price) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency: price.currency }).format(price.amount_major);
 }
 
+import PolicyLinks from './PolicyLinks'
 export default function SubscriptionPage({ checkoutMode = false }) {
   const navigate = useNavigate();
   const [country, setCountry] = useState(initialCountry);
@@ -55,9 +56,10 @@ export default function SubscriptionPage({ checkoutMode = false }) {
     return () => { current = false; };
   }, [country]);
 
+  const [accepted,setAccepted] = useState(false);
   const startCheckout = async () => {
     setError('');
-    if (!/^[A-Za-z]{2}$/.test(country) || !confirmed) {
+    if (!/^[A-Za-z]{2}$/.test(country) || !accepted || !confirmed) {
       setError('Select your billing country and confirm that it is correct before checkout.');
       return;
     }
@@ -171,7 +173,9 @@ export default function SubscriptionPage({ checkoutMode = false }) {
             <ul className="premium-benefits list-unstyled mb-4">
               {['Full AI Tutor access', 'Personal My Notes library', 'Complete Question Bank access', 'A1, A2, and B1 learning support', 'Access for 90 days', 'One-time payment · no automatic renewal'].map((benefit) => <li key={benefit}><i className="bi bi-check-circle-fill" />{benefit}</li>)}
             </ul>
-            <button className="btn btn-primary btn-lg w-100 premium-checkout-button" onClick={startCheckout} disabled={loading || !price || !confirmed}>
+            <PolicyLinks external />
+            <label className="mb-3"><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} /> I agree to the Terms and the displayed one-time price, acknowledge the privacy, refund, cancellation and delivery policies and request immediate access after verification for 90 days without automatic renewal.</label>
+            <button className="btn btn-primary btn-lg w-100 premium-checkout-button" onClick={startCheckout} disabled={loading || !price || !accepted || !confirmed}>
               {loading ? <><span className="spinner-border spinner-border-sm me-2" />Preparing checkout…</> : 'Get Premium Access'}
             </button>
             <div className="premium-checkout-trust"><i className="bi bi-shield-check" /><span><strong>Secure checkout</strong><small>Handled by Razorpay or PayPal. We never see your card details.</small></span><i className="bi bi-lock-fill ms-auto" /></div>
@@ -214,7 +218,7 @@ export default function SubscriptionPage({ checkoutMode = false }) {
         </div>
       </section>
 
-      <div className="premium-support-note"><i className="bi bi-shield-lock-fill" /><div><strong>Secure payment and support</strong><p className="mb-1">Payments are handled by Razorpay or PayPal. International prices are calculated from a dated reference rate and rounded to the selected currency's smallest unit. This app does not store card numbers or security codes. Access is granted only after backend payment verification; redirects alone never mark an order successful.</p><p className="mb-0">For payment support, use the contact method published by the site owner. Refund status is reflected only after provider confirmation.</p></div></div>
+      <div className="premium-support-note"><i className="bi bi-shield-lock-fill" /><div><strong>Secure payment and support</strong><p className="mb-1">Payments are handled by Razorpay or PayPal. International prices are calculated from a dated reference rate and rounded to the selected currency's smallest unit. This app does not store card numbers or security codes. Access is granted only after backend payment verification; redirects alone never mark an order successful.</p><p className="mb-0">For payment support, see <a href="/contact">Contact Us</a>. Refund status is reflected only after provider confirmation.</p></div></div>
     </div>
   );
 }

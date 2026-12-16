@@ -1,3 +1,4 @@
+import postcss from 'postcss';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer, loadEnv } from 'vite';
@@ -35,6 +36,15 @@ try {
     server.ssrLoadModule('/src/pages/SeoLandingPages.jsx'),
   ]);
   const baseHtml = await readFile(path.join(distDir, 'index.html'), 'utf8');
+  const preview = process.env.VERCEL_ENV === 'preview';
+  const shell = baseHtml.replace('index,follow,max-image-preview:large','noindex,nofollow');
+  await writeFile(path.join(distDir,'workspace.html'),shell);
+  await mkdir(path.join(distDir,'login'),{recursive:true});
+  await writeFile(path.join(distDir,'login/index.html'),shell
+    .replace(/<title>.*?<\/title>/,'<title>Sign in | DeutschLernen AI</title>')
+    .replace(/<meta name="description"[^>]*>/,'<meta name="description" content="Sign in to resume your German lessons and saved practice.">'));
+  const cssTag = baseHtml.match(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/);
+  const styles = postcss.parse(await readFile(path.join(distDir,cssTag[1]),'utf8'));
   const sitemapEntries = [];
   const seenPaths = new Set();
 
@@ -56,13 +66,25 @@ try {
       `<meta name="twitter:title" content="${escapeHtml(page.title)}" />`,
       `<meta name="twitter:description" content="${escapeHtml(page.description)}" />`,
     ].join('\n    ');
-    let html = baseHtml
+    // Keep the actual cascade for public elements without shipping workspace CSS.
+    const classes = new Set(Array.from(body.matchAll(/class="([^"]+)"/g)).flatMap(m=>m[1].split(/\s+/)));
+    const critical = styles.clone();
+    critical.walkRules(rule=>{
+      rule.selectors = rule.selectors.filter(sel=>Array.from(sel.matchAll(/\.([a-zA-Z_-][\w-]*)/g)).every(m=>classes.has(m[1])));
+      if (!rule.selector) rule.remove();
+    });
+    critical.walkAtRules(/font-face|keyframes/, rule=>rule.remove());
+    let html = baseHtml.replace(cssTag[0],()=>'<style>'+critical.toString()+'</style>')
+      .replace(/<link rel="modulepreload"[^>]*>/g,'')
+      .replace(/<script type="module"[^>]*><\/script>/g,(tag)=>page.path==='/' ? '<script>if(document.cookie.includes("deutsch_csrf=")) import("'+tag.match(/src="([^"]+)"/)[1]+'")</script>' : '' )
+      .replace('</head>',page.path==='/' ? '<script>if(document.cookie.includes("deutsch_csrf=")){const l=document.createElement("link");l.rel="stylesheet";l.href="'+cssTag[1]+'";document.head.append(l)}</script></head>' : '</head>')
       .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(page.title)}</title>`)
       .replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${escapeHtml(page.description)}" />`)
       .replace(/<meta name="robots" content="[^"]*"\s*\/>/, '<meta name="robots" content="index,follow,max-image-preview:large" />')
       .replace('</head>', `    ${headMetadata}\n    </head>`)
       .replace('<div id="root"></div>', `<div id="root" data-prerendered="true">${body}</div>`);
 
+    if (preview) html=html.replace('index,follow,max-image-preview:large','noindex,nofollow');
     const exactMetadata = [
       (html.match(/<title>/g) || []).length === 1,
       (html.match(/<meta name="description"/g) || []).length === 1,
@@ -84,7 +106,7 @@ try {
   await writeFile(path.join(distDir, 'robots.txt'), [
     'User-agent: *',
     'Allow: /',
-    ...privatePaths.map((route) => `Disallow: ${route}`),
+    'Disallow: /api/',
     `Sitemap: ${siteUrl}/sitemap.xml`,
     '',
   ].join('\n'));

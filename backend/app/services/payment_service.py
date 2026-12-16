@@ -139,6 +139,7 @@ async def create_payment_order(user_id: str, country_code: str, frontend_origin:
         "exchange_rate_date": pricing.get("exchange_rate_date"), "exchange_rate_source": pricing.get("exchange_rate_source"),
     }
     payment = {
+        "policy_acceptance": pricing.get("policy_acceptance"),
         "user_id": user_id, "subscription_id": subscription_id, "provider": provider,
         "provider_order_id": None, "provider_payment_id": None, "local_reference": local_reference,
         "amount_minor": pricing["amount_minor"], "amount_major": pricing["amount_major"],

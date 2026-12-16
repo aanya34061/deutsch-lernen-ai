@@ -28,7 +28,11 @@ logger = logging.getLogger("german_app.subscription")
 router = APIRouter(prefix="/subscription", tags=["Subscription & Payments"])
 
 
+from app.policy import PolicyVersion, acceptance
+
+
 class OrderRequest(BaseModel):
+    policy_version: PolicyVersion
     country_code: str = Field(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
     quote_id: str = Field(min_length=24, max_length=24, pattern=r"^[a-fA-F0-9]{24}$")
 
@@ -78,6 +82,7 @@ async def create_order(body: OrderRequest, request: Request):
     })
     if not quote:
         raise HTTPException(status_code=409, detail="This price quote expired. Refresh the page to see the current price.")
+    quote["policy_acceptance"] = acceptance(body.policy_version, "immediate_delivery")
     return await create_payment_order(current_user_id(), body.country_code, origin, quote)
 
 
