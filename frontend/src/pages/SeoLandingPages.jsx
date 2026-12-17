@@ -256,7 +256,7 @@ export function SeoLandingPage({ page }) {
         </nav>
         {page.sections ? <article style={{maxWidth:'68ch',margin:'auto',overflowWrap:'anywhere'}}>
           <h1>{page.label}</h1>
-          <p>Review draft · Version {policyVersion} · Proposed effective date 16 December 2026, subject to approval. This draft is not in force.</p>
+          <p>Version {policyVersion} · 17 December 2026 · For approval. Effective upon publication after approval.</p>
           {page.sections.map(([title,text])=><section className="my-4" key={title}><h2 className="h4">{title}</h2><p>{text}</p></section>)}
           <a href="/contact">Contact Us and Grievance Redressal</a>
         </article> : <><section className="seo-hero mb-5">

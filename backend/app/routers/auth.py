@@ -192,7 +192,7 @@ async def google_callback(data: GoogleCallbackRequest, request: Request, respons
     if not data.code or not data.code.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing Google authorization code.")
 
-    if (state_doc.get("policy_acceptance") or {}).get("version") != "2026-12-16.preview.2":
+    if (state_doc.get("policy_acceptance") or {}).get("version") != "2026-12-17.rc1":
         raise HTTPException(400, "Restart Google sign-in to confirm eligibility.")
     raw_id_token = await exchange_google_code(
         code=data.code.strip(),
@@ -274,12 +274,15 @@ async def family():
     db = get_db()
     owner = current_user()["id"]
     profiles = await db.accounts.find({"guardian_id": owner}, {"username": 1, "withdrawn": 1, "_id": 0}).to_list(100)
-    review = await db.guardian_reviews.find_one({"_id": owner, "expires": {"$gt": datetime.now(timezone.utc)}})
-    return {"profiles": profiles, "approved": bool(review), "reference": owner}
+    enabled = settings.FAMILY_REGISTRATION_ENABLED
+    review = enabled and await db.guardian_reviews.find_one({"_id": owner, "expires": {"$gt": datetime.now(timezone.utc)}})
+    return {"registration_enabled": enabled, "profiles": profiles, "approved": bool(review), "reference": owner}
 
 
 @router.post("/family", status_code=201)
 async def new_profile(data: GuardianConsent):
+    if not settings.FAMILY_REGISTRATION_ENABLED:
+        raise HTTPException(403, "New family registrations are closed.")
     db = get_db()
     owner = current_user()["id"]
     # Each independently verified relationship permits exactly one creation.

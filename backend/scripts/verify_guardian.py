@@ -12,6 +12,8 @@ from app.config import settings
 
 
 def main():
+    if not settings.FAMILY_REGISTRATION_ENABLED:
+        raise SystemExit("New family registrations are closed.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("account_id", type=ObjectId)
     parser.add_argument("review_id", type=ObjectId)

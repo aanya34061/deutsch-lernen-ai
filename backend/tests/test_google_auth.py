@@ -23,7 +23,7 @@ def _configure_google(monkeypatch):
 async def _start_google_flow(ac: AsyncClient, redirect_to: str = "/") -> tuple[str, str]:
     start = await ac.post(
         "/api/v1/auth/google/start",
-        json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", "redirect_to": redirect_to},
+        json={"age_band": "adult", "policy_version": "2026-12-17.rc1", "redirect_to": redirect_to},
         headers={"Origin": "http://test"},
     )
     assert start.status_code == 200
@@ -81,7 +81,7 @@ async def test_google_state_cookie_is_secure_on_vercel_preview(monkeypatch):
     monkeypatch.setattr(settings, "VERCEL_ENV", "preview")
     origin = "https://preview.example.com"
     async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as ac:
-        start = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2"}, headers={"Origin": origin})
+        start = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-17.rc1"}, headers={"Origin": origin})
         assert start.status_code == 200
         attributes = start.headers["set-cookie"].lower().split("; ")[1:]
         assert {"secure", "httponly", "samesite=lax"}.issubset(attributes)
@@ -224,7 +224,7 @@ async def test_google_existing_user_login_preserves_progress_and_avoids_duplicat
 async def test_google_secure_account_linking_and_unverified_account_protection(monkeypatch):
     _configure_google(monkeypatch)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        reg = await ac.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2",
+        reg = await ac.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-17.rc1",
             "username": "verified_local",
             "password": "Local-Strong-Password-99!",
             "name": "Local Verified",
@@ -283,7 +283,7 @@ async def test_google_secure_account_linking_and_unverified_account_protection(m
         assert conflict.status_code == 409
 
         # Unverified local account must NEVER be auto-linked
-        await ac.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2",
+        await ac.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-17.rc1",
             "username": "unverified_local",
             "password": "Local-Strong-Password-88!",
         })
@@ -372,13 +372,13 @@ async def test_google_state_csrf_cancellation_and_redirect_security(monkeypatch)
     _configure_google(monkeypatch)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # Open redirect & disallowed callback URI checks
-        bad_redirect = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", "redirect_to": "https://evil.example"})
+        bad_redirect = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-17.rc1", "redirect_to": "https://evil.example"})
         assert bad_redirect.status_code == 400
-        bad_proto_rel = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", "redirect_to": "//evil.example"})
+        bad_proto_rel = await ac.post("/api/v1/auth/google/start", json={"age_band": "adult", "policy_version": "2026-12-17.rc1", "redirect_to": "//evil.example"})
         assert bad_proto_rel.status_code == 400
         bad_cb = await ac.post(
             "/api/v1/auth/google/start",
-            json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", "redirect_uri": "https://evil.example/auth/google/callback"},
+            json={"age_band": "adult", "policy_version": "2026-12-17.rc1", "redirect_uri": "https://evil.example/auth/google/callback"},
         )
         assert bad_cb.status_code == 400
 

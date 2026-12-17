@@ -60,14 +60,14 @@ export default function Family({band,logout}) {
     <nav className="d-flex flex-wrap gap-3 mb-4"><a href="/learn-german-a1">Free guides</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><button className="btn btn-outline-primary" onClick={logout}>Sign out</button></nav>
     {band==='child'? <Study/> : band==='unknown'? <>
       <h1>Choose your learning path</h1>
-      <p>Under 18? Use the free guides and ask your parent or legal guardian to set up family study from their own account. For an existing subscription, request help through <a href="/contact">Contact Us</a>. Your purchase record is unchanged.</p>
+      <p>Under 18? Use the free guides or sign in with an existing family login. New family registrations are closed. For an existing subscription, request help through <a href="/contact">Contact Us</a>. Your purchase record is unchanged.</p>
       <button disabled={busy} className="btn btn-primary" onClick={()=>submit('eligibility')}>I am 18 or older and accept the Terms and privacy notice</button>
     </> : <>
       <a href="/">Back to workspace</a><h1>Family study</h1>
       <p>Parents and legal guardians must complete a separate identity, adulthood and relationship review for each child. Do not send identity documents or child details here.</p>
       {family && <>
-        <p>Your adult review reference is <code>{family.reference}</code>.</p>
-        {!family.approved ? <p>Verification pending. The review channel is awaiting approval. <a href="/contact">Contact and grievance information</a></p> : <>
+        {family.registration_enabled && <p>Your adult review reference is <code>{family.reference}</code>.</p>}
+        {!family.registration_enabled ? <p>New family registrations are closed. Existing profiles can still be managed here.</p> : !family.approved ? <p>Verification pending. The review channel is awaiting approval. <a href="/contact">Contact and grievance information</a></p> : <>
           <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I am this learner’s parent or legal guardian. I agree to the Terms and consent to a generated login, family link and session processing for read-only lessons as described in the Privacy Policy. I can withdraw here.</label>
           <button disabled={!consent||busy} className="btn btn-primary" onClick={()=>submit('family')}>Create family login</button>
         </>}

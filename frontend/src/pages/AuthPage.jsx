@@ -301,7 +301,7 @@ export default function AuthPage({ onAuthenticated }) {
                   </select>
                 </label>
                 <p><a href="/learn-german-a1">Learn free without an account</a></p>
-                {age==='child' && <p>Ask a parent or legal guardian to open Family study in their own account. Use your generated family username and password on the <a href="/login">sign-in page</a>. No name, birth date or Google account needed.</p>}
+                {age==='child' && <p>New family registrations are closed. Explore the free guides or use an existing family login. Use your generated family username and password on the <a href="/login">sign-in page</a>. No name, birth date or Google account needed.</p>}
                 {age==='adult' && <div className="mb-3">
                   {!isCallbackRoute && <div className="mb-3">
                     <label><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} /> For registration or Google sign-in, I agree to the Terms and acknowledge the Privacy Policy.</label>

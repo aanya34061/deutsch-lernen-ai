@@ -184,7 +184,7 @@ async def test_learner_records_and_material_files_are_owner_scoped(client):
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
         credentials = {"username": "other-learner", "password": "Different-Passphrase-7582!"}
-        registered = await other.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", **credentials})
+        registered = await other.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-17.rc1", **credentials})
         assert registered.status_code == 201
         other.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
         await get_db().subscription_access.insert_one({

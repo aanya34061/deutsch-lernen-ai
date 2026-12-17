@@ -59,7 +59,7 @@ async def test_price_quote_drives_paypal_local_currency_order(client: AsyncClien
 
     provider_order = {"id": "paypal-order-local-currency", "links": [{"rel": "approve", "href": "https://paypal.invalid/approve"}]}
     with patch("app.services.payment_service._paypal_request", new=AsyncMock(return_value=provider_order)) as paypal:
-        order_response = await client.post("/api/v1/subscription/orders", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", "country_code": "DE", "quote_id": quote["quote_id"]})
+        order_response = await client.post("/api/v1/subscription/orders", json={"age_band": "adult", "policy_version": "2026-12-17.rc1", "country_code": "DE", "quote_id": quote["quote_id"]})
     assert order_response.status_code == 201
     create_call = paypal.await_args
     assert create_call.args[:2] == ("POST", "/v2/checkout/orders")
@@ -166,7 +166,7 @@ async def test_payment_status_snapshot_reflects_capture_and_activation_after_ref
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://other-user") as other_client:
         credentials = {"username": "other-payment-owner", "password": "Test-Passphrase-4921!", "name": "Other"}
-        registered = await other_client.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-16.preview.2", **credentials})
+        registered = await other_client.post("/api/v1/auth/register", json={"age_band": "adult", "policy_version": "2026-12-17.rc1", **credentials})
         assert registered.status_code == 201
         other_client.headers["X-CSRF-Token"] = registered.json()["csrf_token"]
         hidden = await other_client.get(f"/api/v1/subscription/payments/{payment.inserted_id}/status")
@@ -232,3 +232,23 @@ async def test_paypal_capture_requires_exact_completed_amount(client: AsyncClien
 async def test_non_admin_cannot_read_subscription_management(client: AsyncClient):
     response = await client.get("/api/v1/subscription/admin/overview")
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_repeated_refund_preserves_previous_purchase(client):
+    from app.services.subscription_service import activate_verified_payment, mark_refunded
+    db = get_db()
+    for key in ("first", "second"):
+        await db.subscriptions.insert_one({"_id": key, "user_id": client.user_id, "status": "pending"})
+        payment = {"provider": "razorpay", "provider_order_id": "order_"+key, "local_reference": key,
+                   "user_id": client.user_id, "subscription_id": key, "status": "pending"}
+        await db.payments.insert_one(payment)
+        await activate_verified_payment(payment, "pay_"+key)
+        if key == "first":
+            expiry = (await db.subscription_access.find_one({"_id": client.user_id}))["expires_at"]
+    for _ in range(2):
+        await mark_refunded("razorpay", "pay_second")
+        access = await db.subscription_access.find_one({"_id": client.user_id})
+        assert access["active"] and access["expires_at"] == expiry
+    await mark_refunded("razorpay", "pay_first")
+    assert not (await db.subscription_access.find_one({"_id": client.user_id}))["active"]

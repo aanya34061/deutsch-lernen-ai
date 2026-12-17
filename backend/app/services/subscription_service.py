@@ -181,6 +181,11 @@ async def activate_verified_payment(payment: dict, provider_payment_id: str, *, 
     existing = await db.payments.find_one({"_id": payment["_id"]})
     if not existing:
         raise HTTPException(status_code=404, detail="Payment order was not found.")
+    if existing.get("status") == "captured" and existing.get("provider_payment_id") == provider_payment_id:
+        grant = await db.subscriptions.find_one({"_id": existing["subscription_id"], "status": "active"})
+        if grant and grant.get("expires_at"):
+            # A replay must not replace this grant's original end with a later renewal.
+            return {"status": "active", "expires_at": _as_utc(grant["expires_at"]).isoformat()}
     if existing.get("status") == "refunded":
         raise HTTPException(status_code=409, detail="This payment has already been refunded.")
     prior_refund = await db.provider_refunds.find_one({"provider": existing["provider"], "provider_payment_id": provider_payment_id})
@@ -191,7 +196,6 @@ async def activate_verified_payment(payment: dict, provider_payment_id: str, *, 
             "refund_status": "refunded", "provider_refund_id": prior_refund.get("refund_id"), "updated_at": now,
         }})
         await db.subscriptions.update_one({"_id": existing["subscription_id"]}, {"$set": {"status": "refunded", "revoked_at": now, "updated_at": now}})
-        await db.subscription_access.update_one({"_id": existing["user_id"]}, {"$set": {"revoked": True, "active": False, "updated_at": now}})
         return {"status": "refunded"}
     await db.payments.update_one({"_id": existing["_id"]}, {"$set": {
         "status": "captured", "provider_payment_id": provider_payment_id,
@@ -234,8 +238,24 @@ async def mark_refunded(provider: str, provider_payment_id: str, refund_id: Opti
         "status": "refunded", "refund_status": "refunded", "provider_refund_id": refund_id, "updated_at": now,
     }})
     await db.subscriptions.update_one({"_id": payment["subscription_id"]}, {"$set": {"status": "refunded", "revoked_at": now, "updated_at": now}})
-    await db.subscription_access.update_one({"_id": payment["user_id"]}, {"$set": {"revoked": True, "active": False, "updated_at": now}})
-    await db.subscriptions.update_one({"_id": payment["subscription_id"]}, {"$set": {"revoked_at": now}})
+    # A refund can arrive twice or after another renewal. Only remove unused
+    # time from this grant and leave the original grant ID as a replay guard.
+    grant = f"{provider}:{provider_payment_id}"
+    sub = await db.subscriptions.find_one({"_id": payment["subscription_id"]})
+    end = _as_utc((sub or {}).get("expires_at"))
+    # MongoDB stores UTC dates with millisecond precision.
+    now = now.replace(microsecond=(now.microsecond // 1000) * 1000)
+    if end and end > now:
+        unused_ms = min(PLAN_DAYS * 86400000, round((end - now).total_seconds() * 1000))
+        await db.subscription_access.update_one(
+            {"_id": payment["user_id"], "applied_grant_ids": grant,
+             "refunded_grant_ids": {"$ne": grant}, "expires_at": {"$gt": now}, "revoked": {"$ne": True}},
+            [{"$set": {
+                "expires_at": {"$subtract": ["$expires_at", unused_ms]},
+                "refunded_grant_ids": {"$concatArrays": [{"$ifNull": ["$refunded_grant_ids", []]}, [grant]]},
+                "updated_at": now,
+            }}, {"$set": {"active": {"$gt": ["$expires_at", now]}, "revoked": {"$lte": ["$expires_at", now]}}}],
+        )
     return True
 
 
