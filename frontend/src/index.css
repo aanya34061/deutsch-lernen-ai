@@ -2709,3 +2709,9 @@ pre,
   min-width: 180px;
   font-weight: 600;
 }
+
+/* Keep inline links legible on the light study-guide and policy backgrounds. */
+html[data-theme="light"] .seo-site-shell :is(main, footer) a:not(.btn) {
+  color: #164b76;
+  text-decoration: underline;
+}
