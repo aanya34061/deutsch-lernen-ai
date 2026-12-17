@@ -2715,3 +2715,7 @@ html[data-theme="light"] .seo-site-shell :is(main, footer) a:not(.btn) {
   color: #164b76;
   text-decoration: underline;
 }
+html[data-theme="light"] .seo-site-shell .breadcrumb-item.active,
+html[data-theme="light"] .seo-site-shell .seo-site-footer {
+  color: #374151;
+}
